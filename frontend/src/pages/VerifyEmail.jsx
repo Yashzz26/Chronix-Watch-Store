@@ -38,10 +38,10 @@ export default function VerifyEmail() {
   }, [completeEmailVerification, navigate]);
 
   return (
-    <section className="container py-5 text-center">
+    <section className="chronix-auth-state">
       <h1 className="mb-3">Email verification</h1>
-      <p className="text-t3">{status}</p>
-      <button className="auth-submit mt-3" onClick={() => navigate('/login')}>
+      <p className="text-t3" role="status">{status}</p>
+      <button className="btn-chronix-primary mt-3" onClick={() => navigate('/login')}>
         Continue to login
       </button>
     </section>

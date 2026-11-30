@@ -1,3 +1,4 @@
+const reviewCache = require('../services/reviewCache').createReviewCache();
 const express = require('express');
 const router = express.Router();
 const { db, admin } = require('../config/firebase');
@@ -56,38 +57,39 @@ router.get('/:productId', async (req, res) => {
     const { productId } = req.params;
     const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 50, 1), 200);
 
-    const snapshot = await db.collection('reviews')
-      .where('productId', '==', productId)
-      .orderBy('createdAt', 'desc')
-      .limit(limit)
-      .get();
+    const reviews = await reviewCache.get(productId, limit, async () => {
+      const snapshot = await db.collection('reviews')
+        .where('productId', '==', productId)
+        .orderBy('createdAt', 'desc')
+        .limit(limit)
+        .get();
 
-    const reviews = snapshot.docs.map(doc => {
-      const data = doc.data();
-      return {
-        id: doc.id,
-        ...data,
-        createdAt: formatTimestamp(data.createdAt) || data.createdAtIso || null,
-        updatedAt: formatTimestamp(data.updatedAt) || data.updatedAtIso || null,
-      };
+      return snapshot.docs.map(doc => {
+        const data = doc.data();
+        return {
+          id: doc.id,
+          ...data,
+          createdAt: formatTimestamp(data.createdAt) || data.createdAtIso || null,
+          updatedAt: formatTimestamp(data.updatedAt) || data.updatedAtIso || null,
+        };
+      });
     });
     res.json({ reviews });
   } catch (err) {
-    console.error(`[Review] Fetch reviews error for productId=${req.params.productId}:`, err);
-
-    if (err.code === 9 || /index|composite/i.test(err.message || '')) {
-      return res.status(500).json({
-        message: "Failed to fetch reviews",
-        reason: "MISSING_INDEX",
-        hint: "This query requires a composite index (productId + createdAt).",
-        link: err.message?.match(/https:\/\/[^\s)]+/i)?.[0] || null
+    console.error('[Review] Fetch reviews failed:', err.code || err.name);
+    if (err.code === 8 || err.code === 'RESOURCE_EXHAUSTED') {
+      return res.status(503).json({
+        message: 'Reviews are temporarily unavailable.',
+        reason: 'RESOURCE_EXHAUSTED',
       });
     }
-
-    res.status(500).json({ 
-      message: "Internal server error while fetching reviews",
-      details: process.env.NODE_ENV === 'development' ? err.message : undefined
-    });
+    if (err.code === 9 || /index|composite/i.test(err.message || '')) {
+      return res.status(503).json({
+        message: 'Reviews are temporarily unavailable.',
+        reason: 'MISSING_INDEX',
+      });
+    }
+    return res.status(500).json({ message: 'Unable to fetch reviews.' });
   }
 });
 
@@ -162,15 +164,7 @@ router.post('/', verifyToken, async (req, res) => {
       return res.status(400).json({ error: 'Review comment must be under 2000 characters' });
     }
 
-    // ── Fix #1: Verified Purchase Check (with Dev Bypass) ───────────────
-    let verification = { allowed: false, reason: "NOT_CHECKED" };
-    
-    if (process.env.NODE_ENV === 'development') {
-      console.warn(`[Review] ⚠️ DEV BYPASS active for userId=${req.user.uid}`);
-      verification = { allowed: true };
-    } else {
-      verification = await hasVerifiedPurchase(req.user.uid, productId);
-    }
+    const verification = await hasVerifiedPurchase(req.user.uid, productId);
 
     if (!verification.allowed) {
       return res.status(403).json({
@@ -219,6 +213,7 @@ router.post('/', verifyToken, async (req, res) => {
 
     console.info(`[Review] New verified review by userId=${req.user.uid} for product=${productId} rating=${numericRating}`);
 
+    reviewCache.invalidate(productId);
     res.status(201).json({
       success: true,
       reviewId: docRef.id,
@@ -276,6 +271,7 @@ router.put('/:reviewId', verifyToken, async (req, res) => {
     const reviewData = doc.data();
     recalculateProductRating(reviewData.productId).catch(() => {});
 
+    reviewCache.invalidate(reviewData.productId);
     res.json({ success: true, message: 'Review updated successfully' });
   } catch (err) {
     console.error('Update review error:', err);
@@ -311,6 +307,7 @@ router.delete('/:reviewId', verifyToken, async (req, res) => {
     // Recalculate product rating after delete
     recalculateProductRating(reviewData.productId).catch(() => {});
 
+    reviewCache.invalidate(reviewData.productId);
     res.json({ success: true, message: 'Review deleted successfully' });
   } catch (err) {
     console.error('Delete review error:', err);

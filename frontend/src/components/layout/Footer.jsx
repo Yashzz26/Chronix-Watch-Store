@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion as Motion, AnimatePresence } from 'framer-motion';
 import { 
   HiOutlineShieldCheck,
   HiOutlineTruck,
@@ -62,7 +62,7 @@ export default function Footer() {
     <footer className="footer-main">
       <style>{`
         .footer-main {
-          background: var(--s2);
+          background: var(--bg-2);
           color: var(--t3);
           border-top: 1px solid var(--border);
           padding: var(--spacing-4xl) 32px;
@@ -73,7 +73,7 @@ export default function Footer() {
           font-family: var(--font-heading);
           font-size: 2rem;
           font-weight: 700;
-          color: #FFFFFF;
+          color: var(--t1);
           text-decoration: none;
           margin-bottom: 24px;
           display: block;
@@ -85,7 +85,7 @@ export default function Footer() {
           line-height: 1.7;
           max-width: 280px;
           margin-bottom: 32px;
-          color: rgba(255, 255, 255, 0.5);
+          color: var(--t2);
         }
 
         .social-icons-wrap {
@@ -94,9 +94,9 @@ export default function Footer() {
         }
 
         .social-icon {
-          color: rgba(255, 255, 255, 0.4);
+          color: var(--t2);
           font-size: 1.25rem;
-          transition: var(--transition);
+          transition: color 120ms, background-color 120ms, border-color 120ms;
         }
         .social-icon:hover {
           color: var(--gold);
@@ -106,9 +106,8 @@ export default function Footer() {
         .footer-col-title {
           font-size: 0.75rem;
           font-weight: 700;
-          text-transform: uppercase;
           letter-spacing: 0.15em;
-          color: #FFFFFF;
+          color: var(--t1);
           margin-bottom: 24px;
         }
 
@@ -121,12 +120,12 @@ export default function Footer() {
         .footer-link-item { margin-bottom: 12px; }
 
         .footer-link {
-          color: rgba(255, 255, 255, 0.5);
+          color: var(--t2);
           text-decoration: none;
           font-size: 0.875rem;
-          transition: var(--transition);
+          transition: color 120ms, background-color 120ms, border-color 120ms;
         }
-        .footer-link:hover { color: #FFFFFF; }
+        .footer-link:hover { color: var(--t1); }
 
         .newsletter-text {
           font-size: 0.875rem;
@@ -135,19 +134,20 @@ export default function Footer() {
 
         .newsletter-input-group {
           display: flex;
-          border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+          border-bottom: 1px solid var(--border-dark);
           padding-bottom: 8px;
         }
 
         .newsletter-input {
           background: transparent;
           border: none;
-          color: #FFFFFF;
+          color: var(--t1);
           flex: 1;
+          min-width: 0;
           font-size: 0.875rem;
           padding: 8px 0;
         }
-        .newsletter-input:focus { outline: none; }
+        .newsletter-input:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 
         .btn-subscribe {
           background: transparent;
@@ -155,20 +155,18 @@ export default function Footer() {
           color: var(--gold);
           font-size: 0.75rem;
           font-weight: 700;
-          text-transform: uppercase;
-          letter-spacing: 0.1em;
           cursor: pointer;
         }
 
         .footer-bottom {
-          border-top: 1px solid rgba(255, 255, 255, 0.05);
+          border-top: 1px solid var(--border-dark);
           padding-top: 48px;
           margin-top: 64px;
         }
 
         .copyright-text {
           font-size: 0.75rem;
-          color: rgba(255, 255, 255, 0.3);
+          color: var(--t2);
           letter-spacing: 0.05em;
         }
 
@@ -177,7 +175,7 @@ export default function Footer() {
           gap: 24px;
           justify-content: flex-end;
           align-items: center;
-          opacity: 0.4;
+          color: var(--t2);
         }
 
         @media (max-width: 991px) {
@@ -228,7 +226,7 @@ export default function Footer() {
             <p className="newsletter-text">Subscribe for exclusive drops and technical insights.</p>
             <form onSubmit={handleSubscribe}>
               <div className="newsletter-input-group">
-                <input 
+                <input aria-label="Newsletter email address" autoComplete="email"
                   type="email" 
                   className="newsletter-input" 
                   placeholder="Email Address"
@@ -243,7 +241,7 @@ export default function Footer() {
               </div>
               <AnimatePresence>
                 {feedback.type && (
-                  <motion.p
+                  <Motion.p
                     key={`${feedback.type}-${feedback.message}`}
                     initial={{ opacity: 0, y: -6 }}
                     animate={{ opacity: 1, y: 0 }}
@@ -252,7 +250,7 @@ export default function Footer() {
                     style={{ fontSize: '14px', color: feedback.type === 'success' ? 'var(--gold)' : '#ff7b7b' }}
                   >
                     {feedback.message}
-                  </motion.p>
+                  </Motion.p>
                 )}
               </AnimatePresence>
             </form>

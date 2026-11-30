@@ -1,40 +1,11 @@
+import { formatRupees } from '../utils/formatRupees';
 import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { doc, getDoc } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import StarDisplay from './ui/StarDisplay';
 
-const STORAGE_KEY = 'chronix_recently_viewed';
-const MAX_ITEMS = 10;
-
-/**
- * Read recently viewed product IDs from localStorage.
- * Returns: [{ productId, viewedAt }]
- */
-export const getRecentlyViewed = () => {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    return raw ? JSON.parse(raw) : [];
-  } catch {
-    return [];
-  }
-};
-
-/**
- * Add a product to recently viewed (dedup, cap, newest first).
- */
-export const addToRecentlyViewed = (productId) => {
-  if (!productId) return;
-  try {
-    let list = getRecentlyViewed();
-    list = list.filter(item => item.productId !== productId);
-    list.unshift({ productId, viewedAt: Date.now() });
-    list = list.slice(0, MAX_ITEMS);
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
-  } catch (err) {
-    console.warn('[RecentlyViewed] Storage error:', err.message);
-  }
-};
+import { getRecentlyViewed, clearRecentlyViewed } from '../utils/recentlyViewed';
 
 /**
  * RecentlyViewed — horizontal scroll carousel of recently visited products.
@@ -48,12 +19,15 @@ export default function RecentlyViewed({ excludeId }) {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    let active = true;
+    setLoading(true);
     const fetchProducts = async () => {
       const viewed = getRecentlyViewed()
         .filter(item => item.productId !== excludeId)
         .slice(0, 8);
 
       if (viewed.length === 0) {
+        setProducts([]);
         setLoading(false);
         return;
       }
@@ -72,15 +46,16 @@ export default function RecentlyViewed({ excludeId }) {
             return null;
           })
         );
-        setProducts(results.filter(Boolean));
+        if (active) setProducts(results.filter(Boolean));
       } catch {
-        setProducts([]);
+        if (active) setProducts([]);
       } finally {
-        setLoading(false);
+        if (active) setLoading(false);
       }
     };
 
     fetchProducts();
+    return () => { active = false; };
   }, [excludeId]);
 
   if (loading || products.length === 0) return null;
@@ -103,19 +78,19 @@ export default function RecentlyViewed({ excludeId }) {
           gap: 20px;
           overflow-x: auto;
           scroll-snap-type: x mandatory;
-          scrollbar-width: none;
+          scrollbar-width: thin;
           -ms-overflow-style: none;
           padding-bottom: 8px;
         }
-        .rv-scroll::-webkit-scrollbar { display: none; }
+
         .rv-card {
           scroll-snap-align: start;
           flex: 0 0 200px;
           text-decoration: none;
           color: inherit;
-          transition: transform 0.2s ease;
+          transition: border-color 120ms;
         }
-        .rv-card:hover { transform: translateY(-4px); }
+        .rv-card:hover .rv-card__name { text-decoration: underline; }
         .rv-card__img {
           width: 200px;
           height: 200px;
@@ -139,7 +114,7 @@ export default function RecentlyViewed({ excludeId }) {
           font-weight: 800;
           text-transform: uppercase;
           letter-spacing: 0.15em;
-          color: var(--gold, #D4AF37);
+          color: var(--brass, #79501F);
           margin-bottom: 2px;
         }
         .rv-card__name {
@@ -153,7 +128,7 @@ export default function RecentlyViewed({ excludeId }) {
         .rv-card__price {
           font-size: 0.8rem;
           font-weight: 700;
-          font-family: var(--font-mono, monospace);
+          font-variant-numeric: tabular-nums;
         }
         .rv-clear-btn {
           font-size: 0.65rem;
@@ -166,19 +141,18 @@ export default function RecentlyViewed({ excludeId }) {
           cursor: pointer;
           transition: color 0.2s;
         }
-        .rv-clear-btn:hover { color: var(--gold, #D4AF37); }
+        .rv-clear-btn:hover { color: var(--brass, #79501F); }
       `}</style>
 
       <div className="container">
         <div className="rv-header">
           <div>
-            <span className="section-label-gold" style={{ fontSize: '0.6rem' }}>Recently viewed</span>
-            <h3 className="h5 font-display m-0 mt-1">Continue Exploring</h3>
+            <h3 className="h5 font-display m-0 mt-1">Recently viewed</h3>
           </div>
           <button
             className="rv-clear-btn"
             onClick={() => {
-              localStorage.removeItem(STORAGE_KEY);
+              clearRecentlyViewed();
               setProducts([]);
             }}
           >
@@ -186,7 +160,7 @@ export default function RecentlyViewed({ excludeId }) {
           </button>
         </div>
 
-        <div className="rv-scroll">
+        <div className="rv-scroll" tabIndex={0} role="region" aria-label="Recently viewed watches">
           {products.map(product => (
             <Link key={product.id} to={`/product/${product.id}`} className="rv-card">
               <div className="rv-card__img">
@@ -195,7 +169,7 @@ export default function RecentlyViewed({ excludeId }) {
               <div className="rv-card__cat">{product.category || 'Chronix'}</div>
               <div className="rv-card__name">{product.name}</div>
               <StarDisplay rating={product.avgRating} count={product.reviewCount} size="0.6rem" />
-              <div className="rv-card__price">₹{Number(product.price || 0).toLocaleString('en-IN')}</div>
+              <div className="rv-card__price">{formatRupees(product.price)}</div>
             </Link>
           ))}
         </div>

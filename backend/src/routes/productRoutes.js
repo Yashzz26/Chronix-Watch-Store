@@ -138,7 +138,7 @@ router.get('/:id', async (req, res) => {
 router.post('/', verifyToken, verifyAdmin, async (req, res) => {
   try {
     const { 
-      name, price, category, description, imageGallery, stock, 
+      name, price, category, description, imageGallery, stock, brand,
       isOnDeal, dealPrice, dealEndsAt, tags, variants, attributes 
     } = req.body;
 
@@ -153,6 +153,7 @@ router.post('/', verifyToken, verifyAdmin, async (req, res) => {
       name,
       price: Number(price),
       category,
+      ...(typeof brand === 'string' && brand.trim() ? { brand: brand.trim() } : {}),
       description: description || '',
       imageGallery: imageGallery || [],
       stock: Number(stock) || 0,

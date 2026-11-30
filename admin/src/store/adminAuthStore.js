@@ -14,27 +14,30 @@ const useAdminAuthStore = create((set) => ({
   setIsAdmin: (isAdmin) => set({ isAdmin }),
 }));
 
-export const initAdminAuthListener = () => {
-  onAuthStateChanged(auth, async (user) => {
-    if (user) {
-      useAdminAuthStore.getState().setAdmin(user);
-      try {
-        const profileDoc = await getDoc(doc(db, 'users', user.uid));
-        if (profileDoc.exists() && profileDoc.data().role === 'admin') {
-          useAdminAuthStore.getState().setAdminProfile(profileDoc.data());
-          useAdminAuthStore.getState().setIsAdmin(true);
-        } else {
-          useAdminAuthStore.getState().setIsAdmin(false);
-        }
-      } catch (err) {
-        useAdminAuthStore.getState().setIsAdmin(false);
-      }
-    } else {
-      useAdminAuthStore.getState().setAdmin(null);
-      useAdminAuthStore.getState().setIsAdmin(false);
+export const initAdminAuthListener = (clearQueries) => {
+  let revision = 0;
+  let active = true;
+  const unsubscribe = onAuthStateChanged(auth, async user => {
+    const request = ++revision;
+    clearQueries();
+    useAdminAuthStore.setState({ admin: user, adminProfile: null, isAdmin: false, loading: Boolean(user) });
+    if (!user) return;
+
+    let profile = null;
+    try {
+      const snapshot = await getDoc(doc(db, 'users', user.uid));
+      if (snapshot.exists() && snapshot.data().role === 'admin') profile = snapshot.data();
+    } catch {
+      // Keep access denied when the role cannot be verified.
     }
-    useAdminAuthStore.getState().setLoading(false);
+    if (active && revision === request) {
+      useAdminAuthStore.setState({ adminProfile: profile, isAdmin: Boolean(profile), loading: false });
+    }
   });
+  return () => {
+    active = false;
+    unsubscribe();
+  };
 };
 
 export default useAdminAuthStore;

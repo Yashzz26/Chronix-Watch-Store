@@ -5,14 +5,14 @@
 
 /* ─── CSS Custom Properties ─── */
 :root {
-  --color-bg:          #F8F9FB;
+  --color-bg:          #F5F5F4;
   --color-surface:     #FFFFFF;
-  --color-surface-2:   #F3F4F6;
+  --color-surface-2:   #EEEDEB;
   --color-border:      #E5E7EB;
-  --color-text:        #111827;
-  --color-text-2:      #6B7280;
-  --color-text-3:      #9CA3AF;
-  --color-amber:       #D97706;
+  --color-text:        #222426;
+  --color-text-2:      #5C6470;
+  --color-text-3:      #5C6470;
+  --color-amber:       #79501F;
   --color-amber-bg:    #FEF3C7;
   --color-shadow:      rgba(0, 0, 0, 0.06);
   --radius-card:       14px;
@@ -41,16 +41,16 @@ body {
 
 /* ─── Scrollbar ─── */
 ::-webkit-scrollbar       { width: 5px; height: 5px; }
-::-webkit-scrollbar-track { background: #F3F4F6; }
+::-webkit-scrollbar-track { background: #EEEDEB; }
 ::-webkit-scrollbar-thumb { background: #D1D5DB; border-radius: 4px; }
-::-webkit-scrollbar-thumb:hover { background: #9CA3AF; }
+::-webkit-scrollbar-thumb:hover { background: #5C6470; }
 .scrollbar-hide::-webkit-scrollbar { display: none; }
 
 /* ─── Color Utilities ─── */
 .bg-surface     { background-color: var(--color-surface) !important; }
 .bg-surface-2   { background-color: var(--color-surface-2) !important; }
 /* Keep legacy classes mapped to light equivalents */
-.bg-obsidian-900 { background-color: #F3F4F6 !important; }
+.bg-obsidian-900 { background-color: #EEEDEB !important; }
 .bg-obsidian-800 { background-color: #FFFFFF !important; }
 .bg-obsidian-700 { background-color: #F9FAFB !important; }
 .text-platinum   { color: var(--color-text-2) !important; }
@@ -67,7 +67,7 @@ body {
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04), 0 4px 12px rgba(0, 0, 0, 0.05);
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
-  transition: box-shadow 0.2s ease, transform 0.2s ease;
+  transition: box-shadow 0.2s ease, transform 0.2s;
 }
 .glass:hover {
   box-shadow: 0 4px 8px rgba(0, 0, 0, 0.04), 0 8px 24px rgba(0, 0, 0, 0.08);
@@ -75,29 +75,28 @@ body {
 
 /* ─── Buttons ─── */
 .btn-amber {
-  background-color: #111827;
+  background-color: #222426;
   color: #FFFFFF !important;
   font-weight: 600;
   border: none;
   border-radius: 10px;
   padding: 10px 20px;
-  transition: all 0.2s ease;
+  transition-property: color, background-color, border-color, box-shadow; transition-duration: 0.2s;
 }
 .btn-amber:hover, .btn-amber:focus {
   background-color: #1F2937;
   color: #FFFFFF !important;
-  transform: translateY(-1px);
   box-shadow: 0 6px 20px rgba(17, 24, 39, 0.2) !important;
 }
 .btn-amber:active { transform: scale(0.98); }
 .btn-amber:disabled { opacity: 0.5; }
 
 .btn-obsidian {
-  background-color: #F3F4F6;
+  background-color: #EEEDEB;
   color: var(--color-text);
   border: 1px solid var(--color-border);
   border-radius: 10px;
-  transition: all 0.2s ease;
+  transition-property: color, background-color, border-color, box-shadow; transition-duration: 0.2s;
 }
 .btn-obsidian:hover {
   background-color: #E5E7EB;
@@ -110,13 +109,14 @@ body {
   border: 1px solid var(--color-border) !important;
   color: var(--color-text) !important;
   border-radius: 10px !important;
-  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+  transition: border-color 0.2s ease, box-shadow 0.2s;
 }
 .chronix-input:focus, .form-control.chronix-input:focus {
   background-color: #FFFFFF !important;
-  border-color: #111827 !important;
+  border-color: #222426 !important;
   box-shadow: 0 0 0 3px rgba(17, 24, 39, 0.08) !important;
-  outline: none !important;
+  outline: 2px solid var(--color-amber) !important;
+  outline-offset: 2px;
 }
 .chronix-input::placeholder { color: var(--color-text-3); }
 
@@ -128,7 +128,7 @@ body {
   box-shadow: none !important;
 }
 .form-control:focus, .form-select:focus {
-  border-color: #111827 !important;
+  border-color: #222426 !important;
   box-shadow: 0 0 0 3px rgba(17, 24, 39, 0.08) !important;
   color: var(--color-text) !important;
   background-color: #FFFFFF !important;
@@ -142,7 +142,7 @@ body {
   font-size: 15px;
 }
 .form-control.bg-obsidian-800:focus, .form-select.bg-obsidian-800:focus {
-  border-color: #111827 !important;
+  border-color: #222426 !important;
   box-shadow: 0 0 0 3px rgba(17, 24, 39, 0.08) !important;
 }
 .form-control.bg-obsidian-800::placeholder { color: var(--color-text-3) !important; }
@@ -171,9 +171,9 @@ body {
 }
 .table-chronix tbody td {
   padding: 1.15rem 1rem;
-  border-bottom: 1px solid #F3F4F6 !important;
+  border-bottom: 1px solid #EEEDEB !important;
   vertical-align: middle;
-  transition: background 0.15s ease;
+  transition: background 0.15s;
   color: var(--color-text);
   background: #FFFFFF;
 }
@@ -215,7 +215,7 @@ body {
   font-weight: 500;
   color: var(--color-text-2);
   text-decoration: none;
-  transition: all 0.18s ease;
+  transition-property: color, background-color, border-color, box-shadow; transition-duration: 0.18s;
   border-left: none;
   transform: translateX(0);
 }
@@ -286,7 +286,7 @@ body {
 
 /* ─── Table Row Scale ─── */
 .table-chronix tbody tr {
-  transition: background 0.15s ease, transform 0.15s ease;
+  transition: background 0.15s ease, transform 0.15s;
 }
 .table-chronix tbody tr:hover {
   transform: scale(1.002);
@@ -308,7 +308,7 @@ body {
 }
 
 /* ─── Hover Lift ─── */
-.hover-lift { transition: transform 0.2s ease, box-shadow 0.2s ease; }
+.hover-lift { transition: transform 0.2s ease, box-shadow 0.2s; }
 .hover-lift:hover {
   transform: translateY(-2px);
   box-shadow: 0 8px 20px rgba(0, 0, 0, 0.08) !important;
@@ -319,7 +319,7 @@ body {
 .shadow-amber-glow   { box-shadow: 0 6px 20px rgba(217, 119, 6, 0.15) !important; }
 .shadow-2xl          { box-shadow: 0 20px 60px rgba(0, 0, 0, 0.12) !important; }
 .cursor-pointer      { cursor: pointer; }
-.transition-all      { transition: all 0.2s ease; }
+.transition-all      { transition-property: color, background-color, border-color, box-shadow; transition-duration: 0.2s; }
 .active-scale:active { transform: scale(0.98); }
 
 /* ─── Image Upload Slot ─── */
@@ -334,13 +334,13 @@ body {
   justify-content: center;
   cursor: pointer;
   background: #F9FAFB;
-  transition: all 0.2s ease;
+  transition-property: color, background-color, border-color, box-shadow; transition-duration: 0.2s;
   position: relative;
   overflow: hidden;
 }
 .img-upload-slot:hover {
-  border-color: #9CA3AF;
-  background: #F3F4F6;
+  border-color: #5C6470;
+  background: #EEEDEB;
 }
 .img-upload-slot.has-image {
   border-style: solid;
@@ -353,7 +353,7 @@ body {
   align-items: center;
   gap: 8px;
   background: #FEF3C7;
-  border: 1px dashed #D97706;
+  border: 1px dashed #79501F;
   color: #92400E;
   font-family: 'DM Mono', monospace;
   font-weight: 600;
@@ -362,7 +362,7 @@ body {
   padding: 10px 20px;
   border-radius: 999px;
   font-size: 13px;
-  transition: all 0.2s ease;
+  transition-property: color, background-color, border-color, box-shadow; transition-duration: 0.2s;
 }
 
 /* ─── Review row hover ─── */
@@ -380,3 +380,23 @@ body {
 .object-fit-cover   { object-fit: cover; }
 .spinner-border.text-amber { color: var(--color-amber) !important; }
 .border-amber { border-color: var(--color-amber) !important; }
+
+:where(a, button, input, select, summary):focus-visible {
+  outline: 2px solid var(--color-amber);
+  outline-offset: 3px;
+}
+.admin-shell { display: flex; min-height: 100svh; background: var(--color-bg); }
+.admin-shell > main { min-width: 0; flex: 1; }
+.admin-mobile-nav { display: none; }
+.admin-login-card { width: min(100%, 28rem); background: var(--color-surface); border: 1px solid var(--color-border); border-radius: 16px; }
+.admin-login-card .form-label { color: var(--color-text); font-weight: 500; }
+@media (max-width: 991.98px) {
+  .admin-shell { display: block; }
+  .admin-sidebar { display: none !important; }
+  .admin-mobile-nav { display: block; padding: 12px 16px; background: var(--color-surface); border-bottom: 1px solid var(--color-border); }
+  .admin-mobile-nav summary { width: fit-content; padding-block: 8px; cursor: pointer; }
+  .admin-mobile-nav nav { display: grid; gap: 4px; padding-top: 8px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .admin-shell *, .admin-login-card * { transition-duration: 1ms !important; }
+}

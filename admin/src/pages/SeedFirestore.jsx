@@ -1,3 +1,4 @@
+import OperationsDialog from '../components/OperationsDialog';
 import { useState } from 'react';
 import { collection, writeBatch, doc } from 'firebase/firestore';
 import { db } from '../lib/firebase';
@@ -16,18 +17,22 @@ const placeholderImg = 'https://images.unsplash.com/photo-1523275335684-37898b6b
 
 const SeedFirestore = () => {
   const [loading, setLoading] = useState(false);
+  const [confirmed, setConfirmed] = useState(false);
+  const [failure, setFailure] = useState(false);
   const [progress, setProgress] = useState(0);
 
   const handleSeed = async () => {
     if (loading) return;
     setLoading(true);
     setProgress(0);
+    setFailure(false);
+    setConfirmed(false);
 
     try {
       const batch = writeBatch(db);
       let total = 0;
 
-      CATEGORIES.forEach((cat, catIdx) => {
+      CATEGORIES.forEach(cat => {
         for (let i = 1; i <= 10; i++) {
           const productData = {
             name: `${cat} Series ${String.fromCharCode(64 + i)} ${2024 + i}`,
@@ -49,50 +54,33 @@ const SeedFirestore = () => {
       });
 
       await batch.commit();
-      toast.success(`Successfully migrated ${total} products to Firestore!`);
+      toast.success(`Added ${total} sample products`);
       setProgress(100);
     } catch (err) {
       console.error(err);
-      toast.error('Migration failed: ' + err.message);
+      setFailure(true);
     } finally {
       setLoading(false);
     }
   };
 
-  return (
-    <div className="p-5 min-vh-100 d-flex align-items-center justify-content-center bg-obsidian-900">
-      <div className="glass p-5 rounded-4 text-center max-w-500 w-100">
-        <h2 className="font-display fw-bold text-white mb-4">Database Seeding Utility</h2>
-        <p className="text-platinum small mb-5">
-          Proceeding will generate exactly **10 products per category** (Total: 60) 
-          and push them into your Firestore `products` collection.
-        </p>
-        
-        <button 
-          onClick={handleSeed}
-          disabled={loading}
-          className="btn btn-amber py-3 px-5 fw-bold w-100 shadow-lg"
-        >
-          {loading ? 'Executing Migration...' : 'Initiate Seeding (60 Products)'}
-        </button>
-
-        {progress > 0 && (
-          <div className="mt-4">
-            <div className="progress bg-white-5" style={{ height: '4px' }}>
-              <div 
-                className="progress-bar bg-amber" 
-                style={{ width: `${progress}%` }} 
-              />
-            </div>
-          </div>
-        )}
-
-        <div className="mt-5 pt-4 border-top border-white-5">
-           <a href="/" className="text-amber x-small text-uppercase tracking-widest text-decoration-none fw-bold">Return to Dashboard</a>
-        </div>
-      </div>
-    </div>
-  );
+  return <div className="ops-page">
+    <header className="ops-heading"><div><h1>Seed sample products</h1><p>Use this tool with an isolated test database.</p></div><a href="/">Back to dashboard</a></header>
+    <section className="ops-panel p-3 p-md-4" aria-labelledby="seed-preview">
+      <h2 id="seed-preview">Read-only preview</h2>
+      <p>The existing generator adds 10 sample products per category. This preview performs no database writes.</p>
+      <ul>{CATEGORIES.map(category => <li key={category}>{category} · 10 products</li>)}</ul>
+      <p>Each run adds 60 new records to the connected Firestore project.</p>
+      {failure && <p role="alert">The write failed. Verify the connected test project before trying again.</p>}
+      {loading && <p role="status">Writing sample products…</p>}
+      {progress === 100 && <p role="status">60 sample products were added.</p>}
+      <button className="btn btn-amber" disabled={loading} onClick={() => setConfirmed(true)}>Review database write</button>
+    </section>
+    {confirmed && <OperationsDialog labelledBy="confirm-seed" onClose={() => setConfirmed(false)}>
+      <h2 id="confirm-seed">Add sample products</h2><p>Confirm that this app is connected to the intended test project. This will write 60 new records.</p>
+      <div className="ops-toolbar"><button autoFocus className="btn btn-obsidian" onClick={() => setConfirmed(false)}>Cancel</button><button className="btn btn-danger" onClick={handleSeed}>Write 60 products</button></div>
+    </OperationsDialog>}
+  </div>;
 };
 
 export default SeedFirestore;

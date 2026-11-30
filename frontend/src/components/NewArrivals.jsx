@@ -1,6 +1,5 @@
-import React from 'react';
 import { Link } from 'react-router-dom';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion as Motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import { HiOutlineShoppingCart, HiArrowLongRight } from 'react-icons/hi2';
 import toast from 'react-hot-toast';
 import SkeletonCard from './ui/SkeletonCard';
@@ -15,19 +14,22 @@ const containerVariants = {
   }
 };
 
-export default function NewArrivals({ products, loading, addItem }) {
+export default function NewArrivals({ products, loading, unavailable, addItem }) {
+  const reduceMotion = useReducedMotion();
   return (
     <section className="home-arrivals">
       <div className="container">
         <div className="home-arrivals__header">
-          <p className="home-eyebrow">Just landed</p>
           <h2>New arrivals</h2>
-          <p className="home-lead">Pieces we regulated this week before sending to the studio.</p>
+          <p className="home-lead">The latest watches in the collection</p>
         </div>
 
-        <motion.div
+        {!loading && !products.length && (
+          <p role="status">{unavailable ? "New arrivals could not load" : "No new arrivals to show"}</p>
+        )}
+        <Motion.div
           className="home-arrivals__grid"
-          initial="hidden"
+          initial={reduceMotion ? false : "hidden"}
           whileInView="visible"
           viewport={{ once: true, amount: 0.2 }}
           variants={{
@@ -41,15 +43,15 @@ export default function NewArrivals({ products, loading, addItem }) {
           <AnimatePresence>
             {loading
               ? Array.from({ length: 4 }).map((_, index) => (
-                  <motion.div key={`skeleton-${index}`} variants={containerVariants}>
+                  <Motion.div key={`skeleton-${index}`} variants={reduceMotion ? undefined : containerVariants}>
                     <SkeletonCard />
-                  </motion.div>
+                  </Motion.div>
                 ))
               : products.map((product) => (
-                  <motion.article
+                  <Motion.article
                     key={product.id}
                     className="home-arrival-card"
-                    variants={containerVariants}
+                    variants={reduceMotion ? undefined : containerVariants}
                   >
                     <button
                       className="home-arrival-card__action"
@@ -69,17 +71,18 @@ export default function NewArrivals({ products, loading, addItem }) {
                         });
                         toast.success(`${product.name} added to cart`);
                       }}
-                      title="Add to cart"
+                      type="button"
+                      aria-label={`Add ${product.name} to the shopping bag`}
                     >
                       <HiOutlineShoppingCart size={18} />
                     </button>
 
                     <Link to={`/product/${product.id}`} className="home-arrival-card__img">
-                      <img
-                        src={product.imageGallery?.[0] || '/placeholder-watch.png'}
-                        alt={product.name}
-                        loading="lazy"
-                      />
+                      {product.imageGallery?.[0] ? (
+                        <img src={product.imageGallery[0]} alt={product.name} loading="lazy" />
+                      ) : (
+                        <span className="home-arrival-card__no-image">View {product.name}</span>
+                      )}
                     </Link>
 
                     <p className="home-arrival-card__meta">{product.category || 'Chronix Original'}</p>
@@ -90,10 +93,10 @@ export default function NewArrivals({ products, loading, addItem }) {
                     <div className="home-arrival-card__price">
                       ₹{product.price?.toLocaleString('en-IN')}
                     </div>
-                  </motion.article>
+                  </Motion.article>
                 ))}
           </AnimatePresence>
-        </motion.div>
+        </Motion.div>
 
         <div className="home-arrivals__footer">
           <Link to="/allcollection" className="subtle-link">

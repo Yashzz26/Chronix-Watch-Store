@@ -9,15 +9,17 @@ class ErrorBoundary extends Component {
   }
 
   componentDidCatch(error, info) {
+    this.props.onError?.(error);
     console.error('ErrorBoundary caught:', error, info);
   }
 
   render() {
     if (this.state.hasError) {
+      if (this.props.fallback !== undefined) return this.props.fallback;
       return (
         <div
           className="min-vh-100 d-flex align-items-center justify-content-center text-center px-4"
-          style={{ background: '#0A0A0F' }}
+          style={{ background: 'var(--bg)' }}
         >
           <div>
             <div
@@ -35,21 +37,20 @@ class ErrorBoundary extends Component {
               </svg>
             </div>
             <h2
-              className="fw-bold text-white mb-3"
+              className="fw-semibold text-t1 mb-3"
               style={{ fontFamily: "'Playfair Display', serif", fontSize: '1.75rem' }}
             >
               Something went wrong
             </h2>
-            <p style={{ color: '#8B8FA8', fontSize: '0.875rem' }} className="mb-4">
-              {this.state.error?.message || 'An unexpected error occurred.'}
+            <p style={{ color: 'var(--t2)', fontSize: '0.875rem' }} className="mb-4">
+              This page could not load. Return to the shop and try again.
             </p>
             <Link
               to="/"
               onClick={() => this.setState({ hasError: false })}
-              className="btn fw-semibold px-5 py-2 rounded-3"
-              style={{ background: '#F5A623', color: '#000' }}
+              className="btn btn-chronix-primary px-4 py-2"
             >
-              Go Home
+              Return to the shop
             </Link>
           </div>
         </div>

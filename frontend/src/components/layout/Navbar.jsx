@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useContext } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion as Motion, AnimatePresence } from 'framer-motion';
 import {
   HiOutlineShoppingBag,
   HiBars3,
@@ -11,22 +11,28 @@ import {
 } from 'react-icons/hi2';
 import useCartStore from '../../store/cartStore';
 import useAuthStore from '../../store/authStore';
-import { ProductContext } from '../../context/ProductContext';
+import { ProductContext } from '../../context/productContextValue';
 import './navbar.css';
 
 const navLinks = [
   { label: 'Shop', path: '/allcollection' },
   { label: 'About', path: '/about' },
-  { label: 'Gifts', path: '/giftsforher' }
+  { label: 'Gifts for her', path: '/giftsforher' },
+  { label: 'Gifts for him', path: '/giftsforhim' }
 ];
 
 export default function Navbar() {
+  const { pathname } = useLocation();
+  return <Navigation key={pathname} />;
+}
+
+function Navigation() {
   const navigate = useNavigate();
   const location = useLocation();
   const cartItems = useCartStore((s) => s.items);
   const totalItems = cartItems.reduce((sum, i) => sum + i.qty, 0);
   const { isLoggedIn, user, profile, logout } = useAuthStore();
-  const { products, loading: productsLoading } = useContext(ProductContext);
+  const { products, loading: productsLoading, requestProducts } = useContext(ProductContext);
 
   const [mobileOpen, setMobileOpen] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
@@ -34,6 +40,13 @@ export default function Navbar() {
   const [searchResults, setSearchResults] = useState([]);
   const [showSearchDropdown, setShowSearchDropdown] = useState(false);
   const [scrolled, setScrolled] = useState(false);
+
+  const drawerRef = useRef(null);
+  useEffect(() => {
+    const drawer = drawerRef.current;
+    if (mobileOpen && !drawer.open) drawer.showModal();
+    if (!mobileOpen && drawer.open) drawer.close();
+  }, [mobileOpen]);
 
   const userMenuRef = useRef(null);
   const searchRef = useRef(null);
@@ -44,13 +57,6 @@ export default function Navbar() {
     window.addEventListener('scroll', handleScroll);
     return () => window.removeEventListener('scroll', handleScroll);
   }, []);
-
-  useEffect(() => {
-    setMobileOpen(false);
-    setUserMenuOpen(false);
-    setShowSearchDropdown(false);
-    setSearchQuery('');
-  }, [location.pathname]);
 
   useEffect(() => {
     const handleClickOutside = (e) => {
@@ -68,6 +74,7 @@ export default function Navbar() {
   useEffect(() => {
     const timer = setTimeout(() => {
       if (searchQuery.trim().length > 1) {
+        requestProducts(true);
         const filtered = products
           .filter((p) =>
             (p.name || p.title || "").toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -83,7 +90,7 @@ export default function Navbar() {
     }, 300);
 
     return () => clearTimeout(timer);
-  }, [searchQuery, products]);
+  }, [searchQuery, products, requestProducts]);
 
   const handleSearchSubmit = (event) => {
     event.preventDefault();
@@ -142,7 +149,7 @@ export default function Navbar() {
           </button>
           <AnimatePresence>
             {showSearchDropdown && (
-              <motion.div
+              <Motion.div
                 className="site-nav__results"
                 initial={{ opacity: 0, y: -6 }}
                 animate={{ opacity: 1, y: 0 }}
@@ -168,7 +175,7 @@ export default function Navbar() {
                 ) : (
                   <div className="site-nav__result text-t3">No products found.</div>
                 )}
-              </motion.div>
+              </Motion.div>
             )}
           </AnimatePresence>
         </form>
@@ -180,7 +187,7 @@ export default function Navbar() {
             </Link>
           )}
 
-          <Link to="/cart" className="site-nav__icon-btn" aria-label="Cart">
+          <Link to="/cart" className="site-nav__icon-btn" aria-label="Shopping bag">
             <HiOutlineShoppingBag size={18} />
             {totalItems > 0 && <span className="site-nav__cart-badge">{totalItems}</span>}
           </Link>
@@ -190,13 +197,13 @@ export default function Navbar() {
               <button
                 className="site-nav__avatar-btn"
                 onClick={() => setUserMenuOpen((prev) => !prev)}
-                aria-label="Account"
+                aria-label="Account" aria-expanded={userMenuOpen}
               >
                 <span className="site-nav__avatar-initials">{initials}</span>
               </button>
               <AnimatePresence>
                 {userMenuOpen && (
-                  <motion.div
+                  <Motion.div
                     className="site-nav__user-menu"
                     initial={{ opacity: 0, y: -6 }}
                     animate={{ opacity: 1, y: 0 }}
@@ -216,7 +223,7 @@ export default function Navbar() {
                     <button onClick={handleLogout}>
                       <HiOutlineArrowLeftOnRectangle size={16} /> Sign out
                     </button>
-                  </motion.div>
+                  </Motion.div>
                 )}
               </AnimatePresence>
             </div>
@@ -226,62 +233,53 @@ export default function Navbar() {
             </Link>
           )}
 
-          <button className="site-nav__mobile-toggle" onClick={() => setMobileOpen(true)}>
+          <button type="button" className="site-nav__mobile-toggle" aria-label="Open navigation" aria-controls="store-navigation" aria-expanded={mobileOpen} onClick={() => setMobileOpen(true)}>
             <HiBars3 size={20} />
           </button>
         </div>
       </div>
 
-      <AnimatePresence>
-        {mobileOpen && (
-          <motion.div
-            className="site-nav__mobile-panel"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-          >
-            <motion.div
-              className="site-nav__mobile-sheet"
-              initial={{ x: '100%' }}
-              animate={{ x: 0 }}
-              exit={{ x: '100%' }}
-              transition={{ type: 'spring', damping: 25, stiffness: 200 }}
-            >
-              <div className="d-flex justify-content-between align-items-center">
-                <span className="site-nav__brand">Chronix</span>
-                <button className="site-nav__icon-btn" onClick={() => setMobileOpen(false)}>
-                  <HiXMark size={20} />
-                </button>
-              </div>
+      <dialog ref={drawerRef} id="store-navigation" aria-label="Shop navigation"
+        className="site-nav__mobile-sheet" onClose={() => setMobileOpen(false)}>
+        <div className="d-flex justify-content-between align-items-center">
+          <span className="site-nav__brand">Chronix</span>
+          <button type="button" className="site-nav__icon-btn" aria-label="Close navigation" onClick={() => setMobileOpen(false)}>
+            <HiXMark size={20} />
+          </button>
+        </div>
 
-              {navLinks.map((link) => (
-                <Link key={link.path} to={link.path} onClick={() => setMobileOpen(false)}>
-                  {link.label}
-                </Link>
-              ))}
+        {navLinks.map((link) => (
+          <Link key={link.path} to={link.path} onClick={() => setMobileOpen(false)}>
+            {link.label}
+          </Link>
+        ))}
 
-              <Link to="/cart" onClick={() => setMobileOpen(false)}>
-                Cart ({totalItems})
-              </Link>
-
-              {isLoggedIn ? (
-                <button className="site-nav__pill" onClick={handleLogout}>
-                  Sign out
-                </button>
-              ) : (
-                <div className="d-flex flex-column gap-2">
-                  <Link to="/login" onClick={() => setMobileOpen(false)}>
-                    Sign in
-                  </Link>
-                  <Link to="/register" onClick={() => setMobileOpen(false)}>
-                    Create account
-                  </Link>
-                </div>
-              )}
-            </motion.div>
-          </motion.div>
+        <Link to="/search" onClick={() => setMobileOpen(false)}>Search watches</Link>
+        {isLoggedIn && (
+          <>
+            <Link to="/profile" onClick={() => setMobileOpen(false)}>My account</Link>
+            <Link to="/profile?tab=curation" onClick={() => setMobileOpen(false)}>Wishlist</Link>
+          </>
         )}
-      </AnimatePresence>
+        <Link to="/cart" onClick={() => setMobileOpen(false)}>
+          Cart ({totalItems})
+        </Link>
+
+        {isLoggedIn ? (
+          <button className="site-nav__pill" onClick={handleLogout}>
+            Sign out
+          </button>
+        ) : (
+          <div className="d-flex flex-column gap-2">
+            <Link to="/login" onClick={() => setMobileOpen(false)}>
+              Sign in
+            </Link>
+            <Link to="/register" onClick={() => setMobileOpen(false)}>
+              Create account
+            </Link>
+          </div>
+        )}
+      </dialog>
     </header>
   );
 }

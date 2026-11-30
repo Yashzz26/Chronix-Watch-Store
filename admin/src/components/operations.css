@@ -1,0 +1,16 @@
+.ops-page { min-width:0; padding:clamp(16px, 4vw, 40px); }
+.ops-page h1 { font-weight:600 !important; }
+.ops-panel,.ops-stat { background: var(--color-surface); border:1px solid var(--color-border); border-radius:12px; }
+.ops-stat { display:grid; gap:8px; margin:0; padding:16px; height:100%; }
+.ops-stat dt { font-size:.875rem; font-weight:500; color:var(--color-text-2); }
+.ops-stat dd { font-size:clamp(1.25rem,2vw,1.75rem); font-weight:600; margin:0; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+.ops-heading { display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:16px; margin-bottom:24px; }
+.ops-toolbar { display:flex; flex-wrap:wrap; align-items:center; gap:12px; }
+.ops-toolbar input { max-width:100%; }
+.ops-dialog { width:min(calc(100% - 24px), 460px); padding:24px; border:1px solid var(--color-border); border-radius:12px; color:var(--color-text); background:var(--color-surface); max-height:calc(100dvh - 24px); overflow:auto; }
+.ops-dialog::backdrop { background:rgb(34 36 38 / 48%); }
+.ops-drawer { position:fixed; inset:0 0 0 auto; margin:0; width:min(100%, 480px); height:100dvh; max-height:none; max-width:100%; border-radius:0; }
+.ops-scroll { overflow-x:auto; }
+.ops-scroll table { min-width: 640px; }
+.ops-dialog :is(button,a):focus-visible,.ops-page :is(button,a,input,select):focus-visible { outline:2px solid var(--color-amber) !important; outline-offset:2px; }
+@media(prefers-reduced-motion:reduce) { .ops-page *, .ops-dialog * { animation-duration:1ms !important; transition-duration:1ms !important; } }

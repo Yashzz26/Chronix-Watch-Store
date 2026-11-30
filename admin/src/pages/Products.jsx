@@ -1,4 +1,5 @@
-import { useState, useEffect } from 'react';
+import OperationsDialog from '../components/OperationsDialog';
+import { createElement, useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useMutation} from '@tanstack/react-query';
 import { collection, onSnapshot, query } from 'firebase/firestore';
@@ -6,10 +7,9 @@ import { db } from '../lib/firebase';
 import { apiCall } from '../lib/apiHelper';
 import { 
   HiOutlinePlus, HiOutlinePencil, HiOutlineTrash, 
-  HiOutlineSearch, HiOutlineFilter, HiOutlineSortAscending 
+  HiOutlineSearch
 } from 'react-icons/hi';
 import toast from 'react-hot-toast';
-import { motion, AnimatePresence } from 'framer-motion';
 
 
 const Categories = ['Analog', 'Smart Watch', 'Luxury', 'Gifts for Him', 'Gifts for Her', 'Limited Edition'];
@@ -20,6 +20,9 @@ const Products = () => {
   const [deleteConfirm, setDeleteConfirm] = useState(null);
   const [products, setProducts] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const [sort, setSort] = useState('recent');
   const [activeTab, setActiveTab] = useState('All');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedIds, setSelectedIds] = useState(new Set());
@@ -39,9 +42,9 @@ const Products = () => {
 
       setProducts(allProducts);
       setIsLoading(false);
-    }, err => { console.error(err); setIsLoading(false); });
+    }, () => { setLoadError(true); setIsLoading(false); });
     return () => unsubscribe();
-  }, []);
+  }, [attempt]);
 
   const deleteMutation = useMutation({
     mutationFn: (id) => apiCall('delete', `/api/products/${id}`),
@@ -58,11 +61,14 @@ const Products = () => {
     const matchesTab = activeTab === 'All' ? true : activeTab === 'Active' ? stock > 0 : stock === 0;
     return matchesSearch && matchesTab;
   });
+  if (sort === 'name') filteredProducts.sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
+  if (sort === 'stock') filteredProducts.sort((a, b) => (Number(a.stock) || 0) - (Number(b.stock) || 0));
 
+  if (loadError) return <div className="ops-page"><p role="alert">Inventory could not load.</p><button className="btn btn-obsidian" onClick={() => { setLoadError(false); setIsLoading(true); setAttempt(value => value + 1); }}>Try again</button></div>;
   return (
-    <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35 }} style={{ padding: '32px 36px' }}>
+    <div className="ops-page">
       {/* Header */}
-      <div className="d-flex justify-content-between align-items-center mb-4">
+      <div className="ops-heading">
         <div>
           <h1 style={{ fontFamily: 'DM Sans, sans-serif', fontWeight: 700, fontSize: '1.6rem', color: '#111827', marginBottom: '4px' }}>
             Products <span style={{ color: '#9CA3AF', fontSize: '1.2rem' }}>({products.length})</span>
@@ -74,14 +80,14 @@ const Products = () => {
         </button>
       </div>
 
-      <div className="glass overflow-hidden">
+      <div className="ops-panel">
         {/* Filter Bar */}
         <div className="d-flex flex-column flex-md-row justify-content-between align-items-center gap-3 p-3" style={{ borderBottom: '1px solid #F3F4F6' }}>
           <div className="d-flex gap-3">
             {Tabs.map(tab => (
               <button
                 key={tab}
-                onClick={() => setActiveTab(tab)}
+                aria-pressed={activeTab === tab} onClick={() => setActiveTab(tab)}
                 style={{
                   border: 'none', background: 'transparent', cursor: 'pointer',
                   fontSize: '12px', fontWeight: activeTab === tab ? 700 : 500,
@@ -89,23 +95,23 @@ const Products = () => {
                   padding: '4px 0',
                   textTransform: 'uppercase', letterSpacing: '0.06em',
                   borderBottom: activeTab === tab ? '2px solid #111827' : '2px solid transparent',
-                  transition: 'all 0.15s',
+                  transition: 'background-color 120ms, color 120ms',
                 }}
               >
                 {tab}
               </button>
             ))}
           </div>
-          <div className="d-flex gap-2 align-items-center">
+          <div className="ops-toolbar">
             <div style={{ position: 'relative' }}>
               <HiOutlineSearch style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', color: '#9CA3AF' }} size={15} />
               <input
                 type="text"
-                placeholder="Search products..."
+                aria-label="Search products" placeholder="Search products"
                 style={{
                   height: '40px', paddingLeft: '36px', paddingRight: '12px',
                   border: '1px solid #E5E7EB', borderRadius: '10px', fontSize: '13px',
-                  background: '#FFFFFF', color: '#111827', width: '220px', outline: 'none',
+                  background: '#FFFFFF', color: '#111827', width: 'min(100%, 220px)',
                 }}
                 value={searchQuery}
                 onChange={e => setSearchQuery(e.target.value)}
@@ -113,23 +119,22 @@ const Products = () => {
                 onBlur={e => e.target.style.borderColor = '#E5E7EB'}
               />
             </div>
-            <button className="btn btn-sm btn-obsidian" style={{ height: '40px', width: '40px', padding: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }} title="Filter">
-              <HiOutlineFilter size={15} style={{ color: '#6B7280' }} />
-            </button>
-            <button className="btn btn-sm btn-obsidian" style={{ height: '40px', width: '40px', padding: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }} title="Sort">
-              <HiOutlineSortAscending size={15} style={{ color: '#6B7280' }} />
-            </button>
+            <label className="d-flex align-items-center gap-2">Sort
+              <select className="form-select" value={sort} onChange={event => setSort(event.target.value)}>
+                <option value="recent">Recently updated</option><option value="name">Name</option><option value="stock">Lowest stock</option>
+              </select>
+            </label>
           </div>
         </div>
 
         {/* Table */}
-        <div className="table-responsive">
+        <div className="ops-scroll" tabIndex={0} role="region" aria-label="Inventory table">
           <table className="table table-chronix mb-0 align-middle">
             <thead>
               <tr>
                 <th style={{ width: 40 }} className="ps-4">
                   <input type="checkbox" className="form-check-input cursor-pointer" style={{ borderColor: '#D1D5DB' }}
-                    checked={selectedIds.size > 0 && selectedIds.size === filteredProducts.length} onChange={toggleAll} />
+                    aria-label="Select all visible products" checked={selectedIds.size > 0 && selectedIds.size === filteredProducts.length} onChange={toggleAll} />
                 </th>
                 <th>Product</th>
                 <th>Category</th>
@@ -146,12 +151,12 @@ const Products = () => {
                   </td></tr>
                 ))
               ) : filteredProducts.length === 0 ? (
-                <tr><td colSpan={6} className="text-center py-5" style={{ color: '#D1D5DB', fontStyle: 'italic', fontSize: '14px' }}>No products found.</td></tr>
+                <tr><td colSpan={6} className="text-center py-5" style={{ color: '#D1D5DB', fontStyle: 'italic', fontSize: '14px' }}>No products match the current filters.</td></tr>
               ) : filteredProducts.map(p => (
                 <tr key={p.id}>
                   <td className="ps-4">
                     <input type="checkbox" className="form-check-input cursor-pointer" style={{ borderColor: '#D1D5DB' }}
-                      checked={selectedIds.has(p.id)} onChange={() => toggleSelection(p.id)} />
+                      aria-label={`Select ${p.name}`} checked={selectedIds.has(p.id)} onChange={() => toggleSelection(p.id)} />
                   </td>
                   <td>
                     <div className="d-flex align-items-center gap-3">
@@ -178,15 +183,15 @@ const Products = () => {
                     <div className="d-flex justify-content-end gap-2">
                       {[
                         { icon: HiOutlinePencil, title: 'Edit', action: () => navigate(`/products/edit/${p.id}`), hoverBg: '#FEF3C7', hoverColor: '#92400E' },
-                        { icon: HiOutlineTrash, title: 'Delete', action: () => setDeleteConfirm(p.id), hoverBg: '#FEE2E2', hoverColor: '#991B1B' },
-                      ].map(({ icon: Ico, title, action, hoverBg, hoverColor }) => (
+                        { icon: HiOutlineTrash, title: 'Delete', action: () => { deleteMutation.reset(); setDeleteConfirm(p.id); }, hoverBg: '#FEE2E2', hoverColor: '#991B1B' },
+                      ].map(({ icon: ActionIcon, title, action, hoverBg, hoverColor }) => (
                         <button
-                          key={title} onClick={action} title={title}
-                          style={{ width: 36, height: 36, border: 'none', background: '#F3F4F6', color: '#6B7280', borderRadius: '8px', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', transition: 'all 0.15s' }}
+                          key={title} onClick={action} title={title} aria-label={`${title} ${p.name}`}
+                          style={{ width: 36, height: 36, border: 'none', background: '#F3F4F6', color: '#6B7280', borderRadius: '8px', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', transition: 'background-color 120ms, color 120ms' }}
                           onMouseEnter={e => { e.currentTarget.style.background = hoverBg; e.currentTarget.style.color = hoverColor; }}
                           onMouseLeave={e => { e.currentTarget.style.background = '#F3F4F6'; e.currentTarget.style.color = '#6B7280'; }}
                         >
-                          <Ico size={15} />
+                          {createElement(ActionIcon, { size: 15, 'aria-hidden': true })}
                         </button>
                       ))}
                     </div>
@@ -198,31 +203,18 @@ const Products = () => {
         </div>
       </div>
 
-      {/* Delete Confirm */}
-      <AnimatePresence>
-        {deleteConfirm && (
-          <div className="modal show d-block" style={{ background: 'rgba(17,24,39,0.2)', zIndex: 9999 }}>
-            <div className="modal-dialog modal-dialog-centered modal-sm">
-              <motion.div initial={{ scale: 0.95, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.95, opacity: 0 }} className="modal-content">
-                <div className="modal-body p-5 text-center">
-                  <div style={{ width: 48, height: 48, borderRadius: '12px', background: '#FEE2E2', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 16px', color: '#991B1B' }}>
-                    <HiOutlineTrash size={22} />
-                  </div>
-                  <h5 style={{ fontWeight: 700, color: '#111827', marginBottom: '8px' }}>Delete Product?</h5>
-                  <p style={{ color: '#6B7280', fontSize: '14px', marginBottom: '20px' }}>This action cannot be undone.</p>
-                  <div className="d-flex gap-2">
-                    <button onClick={() => setDeleteConfirm(null)} className="btn btn-obsidian flex-grow-1 py-2">Cancel</button>
-                    <button onClick={() => deleteMutation.mutate(deleteConfirm)} style={{ flex: 1, background: '#EF4444', color: '#FFFFFF', border: 'none', borderRadius: '10px', padding: '8px 16px', fontWeight: 700, cursor: 'pointer' }}>
-                      {deleteMutation.isPending ? 'Deleting...' : 'Delete'}
-                    </button>
-                  </div>
-                </div>
-              </motion.div>
-            </div>
+      {deleteConfirm && (
+        <OperationsDialog labelledBy="delete-product-heading" onClose={() => { if (!deleteMutation.isPending) setDeleteConfirm(null); }}>
+          <h2 id="delete-product-heading">Delete product</h2>
+          <p>This action cannot be undone.</p>
+          {deleteMutation.isError && <p role="alert">The product could not be deleted. Try again.</p>}
+          <div className="ops-toolbar">
+            <button autoFocus disabled={deleteMutation.isPending} onClick={() => setDeleteConfirm(null)} className="btn btn-obsidian">Cancel</button>
+            <button disabled={deleteMutation.isPending} onClick={() => deleteMutation.mutate(deleteConfirm)} className="btn btn-danger">{deleteMutation.isPending ? 'Deleting…' : 'Delete product'}</button>
           </div>
-        )}
-      </AnimatePresence>
-    </motion.div>
+        </OperationsDialog>
+      )}
+    </div>
   );
 };
 

@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const { db, admin } = require('../config/firebase');
+const { evaluateCoupon } = require('../services/couponPricing');
 const { verifyToken, verifyAdmin } = require('../middleware/verifyToken');
 
 /**
@@ -24,27 +25,6 @@ class CouponError extends Error {
   }
 }
 
-const resolveDate = (value) => {
-  if (!value) return null;
-  if (typeof value.toDate === 'function') return value.toDate();
-  const parsed = new Date(value);
-  return Number.isNaN(parsed.getTime()) ? null : parsed;
-};
-
-const getUsageCounters = (coupon = {}) => {
-  const limit =
-    Number(coupon.maxRedemptions ??
-      coupon.usageLimit ??
-      coupon.maxUses ??
-      coupon.limit ??
-      0) || null;
-  const used = Number(coupon.redemptionCount ??
-    coupon.timesUsed ??
-    coupon.usageCount ??
-    0);
-  return { limit, used };
-};
-
 /**
  * POST /api/coupons/apply
  * Public: Validate a coupon and return adjusted totals
@@ -52,7 +32,7 @@ const getUsageCounters = (coupon = {}) => {
 router.post('/apply', async (req, res) => {
   try {
     const { couponCode, cartTotal } = req.body || {};
-    if (!couponCode || cartTotal === undefined) {
+    if (typeof couponCode !== 'string' || cartTotal === undefined) {
       return res.status(400).json({ error: 'couponCode and cartTotal are required' });
     }
 
@@ -62,7 +42,7 @@ router.post('/apply', async (req, res) => {
     if (!normalizedCode) {
       return res.status(400).json({ error: 'Invalid coupon code' });
     }
-    if (Number.isNaN(numericCartTotal) || numericCartTotal <= 0) {
+    if (!Number.isFinite(numericCartTotal) || numericCartTotal <= 0) {
       return res.status(400).json({ error: 'cartTotal must be a positive number' });
     }
 
@@ -86,59 +66,10 @@ router.post('/apply', async (req, res) => {
 
       const coupon = snapshot.data();
 
-      if (!coupon.isActive) {
-        throw new CouponError('Coupon inactive');
-      }
-
-      const expirySource =
-        coupon.expiresAt ||
-        coupon.expiryDate ||
-        coupon.validTill ||
-        coupon.validUntil;
-      const expiryDate = resolveDate(expirySource);
-      if (expiryDate && expiryDate.getTime() < Date.now()) {
-        throw new CouponError('Coupon expired');
-      }
-
-      const minimumSpend = Number(coupon.minimumSpend || 0);
-      if (numericCartTotal < minimumSpend) {
-        throw new CouponError(`Minimum spend not met (₹${minimumSpend})`);
-      }
-
-      const discountValue = Number(
-        coupon.discountValue ??
-        coupon.discount ??
-        coupon.value ??
-        0
-      );
-      if (discountValue <= 0) {
-        throw new CouponError('Coupon has no discount configured');
-      }
-
-      const discountTypeRaw = (coupon.discountType || coupon.type || 'percentage').toLowerCase();
-      const discountType =
-        discountTypeRaw === 'flat' ||
-        discountTypeRaw === 'amount' ||
-        discountTypeRaw === 'flat_rate'
-          ? 'flat'
-          : 'percentage';
-
-      let discountAmount =
-        discountType === 'flat'
-          ? discountValue
-          : (numericCartTotal * discountValue) / 100;
-
-      discountAmount = Math.min(discountAmount, numericCartTotal);
+      const verdict = evaluateCoupon(coupon, numericCartTotal);
+      if (verdict.error) throw new CouponError(verdict.error);
+      const { discountAmount, discountType, discountValue, minimumSpend, expiry: expiryDate, limit, used } = verdict;
       const finalPrice = Number((numericCartTotal - discountAmount).toFixed(2));
-
-      const { limit, used } = getUsageCounters(coupon);
-      if (limit !== null && used >= limit) {
-        throw new CouponError('Coupon usage limit reached');
-      }
-
-      // 🔐 FIX: coupon usage is now incremented ONLY inside the order creation
-      // transaction (orderRoutes.js), NOT here. This prevents "ghost" increments
-      // when users apply coupons but never complete the purchase.
 
       return {
         success: true,
@@ -173,24 +104,56 @@ router.post('/apply', async (req, res) => {
  * POST /api/coupons
  * Admin: Create new coupon
  */
-router.post('/', verifyToken, verifyAdmin, async (req, res) => {
-  try {
-    const { code, discount, description } = req.body;
-    if (!code || !discount) return res.status(400).json({ error: 'Code and discount% are required' });
-
-    const couponData = {
-      code: code.toUpperCase(),
-      discount: Number(discount),
-      description: description || '',
-      createdAt: admin.firestore.FieldValue.serverTimestamp()
-    };
-
-    const docRef = await db.collection('coupons').add(couponData);
-    res.status(201).json({ success: true, id: docRef.id });
-  } catch (err) {
-    res.status(500).json({ error: 'Failed to create coupon' });
+function readCouponFields(body) {
+  const code = typeof body.code === 'string' ? body.code.trim().toUpperCase() : '';
+  const discountType = body.discountType || 'percentage';
+  const discountValue = Number(body.discountValue ?? body.discount);
+  const minimumSpend = Number(body.minimumSpend || 0);
+  const maxRedemptions = Number(body.maxRedemptions || 0);
+  if (!code || code.length > 64 || !['percentage', 'flat'].includes(discountType)
+      || !Number.isFinite(discountValue) || discountValue <= 0 || (discountType === 'percentage' && discountValue > 100)
+      || !Number.isFinite(minimumSpend) || minimumSpend < 0 || !Number.isSafeInteger(maxRedemptions) || maxRedemptions < 0) {
+    throw new CouponError('Check the code, discount and limits.');
   }
-});
+  const fields = { code, discountType, discountValue, discount: discountValue, minimumSpend, maxRedemptions,
+    description: typeof body.description === 'string' ? body.description.trim() : '' };
+  if (typeof body.isActive === 'boolean') fields.isActive = body.isActive;
+  if (body.expiry) {
+    const expiry = new Date(`${body.expiry}T23:59:59.999Z`);
+    if (!Number.isFinite(expiry.getTime()) || expiry.toISOString().slice(0, 10) !== body.expiry) {
+      throw new CouponError('Invalid expiry date.');
+    }
+    fields.expiresAt = expiry;
+  }
+  return fields;
+}
+
+async function saveCoupon(req, res) {
+  try {
+    const fields = readCouponFields(req.body || {});
+    const collection = db.collection('coupons');
+    const editing = Boolean(req.params.id);
+    const ref = editing ? collection.doc(req.params.id) : collection.doc();
+    await db.runTransaction(async transaction => {
+      const matches = await transaction.get(collection.where('code', '==', fields.code).limit(2));
+      if (matches.docs.some(doc => doc.id !== ref.id)) throw new CouponError('This code already exists.', 409);
+      if (editing) {
+        const snapshot = await transaction.get(ref);
+        if (!snapshot.exists) throw new CouponError('Coupon not found.', 404);
+        transaction.update(ref, fields);
+      } else {
+        transaction.set(ref, { isActive: false, ...fields, createdAt: admin.firestore.FieldValue.serverTimestamp() });
+      }
+    });
+    return res.status(editing ? 200 : 201).json({ success: true, id: ref.id });
+  } catch (error) {
+    return res.status(error instanceof CouponError ? error.statusCode : 500)
+      .json({ error: error instanceof CouponError ? error.message : 'Coupon could not be saved.' });
+  }
+}
+
+router.post('/', verifyToken, verifyAdmin, saveCoupon);
+router.put('/:id', verifyToken, verifyAdmin, saveCoupon);
 
 /**
  * DELETE /api/coupons/:id

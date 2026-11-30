@@ -1,30 +1,38 @@
+import '../components/operations.css';
 import { useState, useEffect, useMemo } from 'react';
 import { collection, onSnapshot, query, orderBy, getDocs } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import StatCard from '../components/StatCard';
-import { HiOutlineCurrencyRupee, HiOutlineShoppingCart, HiOutlineUsers, HiOutlineShoppingBag } from 'react-icons/hi';
 import { HiOutlineArrowTrendingUp } from 'react-icons/hi2';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
-import { motion } from 'framer-motion';
+import { motion as Motion, useReducedMotion } from 'framer-motion';
 
 const Dashboard = () => {
   const [orders, setOrders] = useState([]);
   const [customers, setCustomers] = useState(0);
   const [products, setProducts] = useState([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const [ready, setReady] = useState({});
+  const [error, setError] = useState(false);
+  const reducedMotion = useReducedMotion();
 
   useEffect(() => {
+    let active = true;
+    const fail = () => { if (active) setError(true); };
+    const markReady = key => { if (active) setReady(previous => ({ ...previous, [key]: true })); };
     const unsubOrders = onSnapshot(query(collection(db, 'orders'), orderBy('createdAt', 'desc')), snap => {
       setOrders(snap.docs.map(d => ({ id: d.id, ...d.data() })));
-    });
+      markReady('orders');
+    }, fail);
     const unsubProducts = onSnapshot(collection(db, 'products'), snap => {
       setProducts(snap.docs.map(d => ({ id: d.id, ...d.data() })));
-      setIsLoading(false);
-    });
+      markReady('products');
+    }, fail);
     getDocs(query(collection(db, 'users'))).then(snap => {
+      if (!active) return;
       setCustomers(snap.docs.filter(d => d.data().role !== 'admin').length);
-    });
-    return () => { unsubOrders(); unsubProducts(); };
+      markReady('customers');
+    }).catch(fail);
+    return () => { active = false; unsubOrders(); unsubProducts(); };
   }, []);
 
   const totalRevenue = useMemo(() =>
@@ -46,56 +54,57 @@ const Dashboard = () => {
     return Array.from(map.values()).reverse().slice(0, 14);
   }, [orders]);
 
-  if (isLoading) return (
+  if (error) return <div className="ops-page"><p role="alert">Dashboard data could not load.</p><button className="btn btn-obsidian" onClick={() => window.location.reload()}>Reload dashboard</button></div>;
+  if (!ready.orders || !ready.products || !ready.customers) return (
     <div className="d-flex align-items-center justify-content-center" style={{ height: '300px' }}>
-      <div className="spinner-border" style={{ color: '#D97706' }} role="status" />
+      <div className="spinner-border" style={{ color: '#79501F' }} role="status" aria-label="Loading dashboard" />
     </div>
   );
 
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 16 }}
+    <Motion.div className="ops-page"
+      initial={reducedMotion ? false : { opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.35 }}
-      style={{ padding: '32px 36px' }}
+
     >
       {/* Header */}
       <div style={{ marginBottom: '28px' }}>
         <h1 style={{ fontFamily: 'DM Sans, sans-serif', fontWeight: 800, fontSize: '1.85rem', color: '#111827', marginBottom: '4px', letterSpacing: '-0.02em' }}>
-          Operations Hub
+          Store overview
         </h1>
         <p style={{ color: '#6B7280', fontSize: '14px', margin: 0 }}>
-          Real-time metrics and high-priority actionables.
+          Revenue, orders and stock
         </p>
       </div>
 
       {/* Stat Cards */}
       <div className="row g-3 mb-4">
         <div className="col-12 col-sm-6 col-xl-3">
-          <StatCard title="Gross Revenue" value={`₹${totalRevenue.toLocaleString('en-IN')}`} icon={HiOutlineCurrencyRupee} trend={{ value: '+12.5%', isUp: true }} />
+          <StatCard title="Gross Revenue" value={`₹${totalRevenue.toLocaleString('en-IN')}`} />
         </div>
         <div className="col-12 col-sm-6 col-xl-3">
-          <StatCard title="Total Orders" value={orders.length} icon={HiOutlineShoppingCart} trend={{ value: '+4.2%', isUp: true }} />
+          <StatCard title="Total Orders" value={orders.length} />
         </div>
         <div className="col-12 col-sm-6 col-xl-3">
-          <StatCard title="Active Customers" value={customers} icon={HiOutlineUsers} trend={{ value: '+8.1%', isUp: true }} />
+          <StatCard title="Customer accounts" value={customers} />
         </div>
         <div className="col-12 col-sm-6 col-xl-3">
-          <StatCard title="Total Products" value={products.length} icon={HiOutlineShoppingBag} />
+          <StatCard title="Total Products" value={products.length} />
         </div>
       </div>
 
       {/* Charts Row */}
       <div className="row g-3 mb-4">
         <div className="col-lg-8">
-          <div className="glass p-4 h-100">
+          <div className="ops-panel p-4 h-100">
             <div className="d-flex justify-content-between align-items-center mb-4">
               <div>
                 <h3 style={{ fontSize: '14px', fontWeight: 700, color: '#111827', margin: 0, display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <HiOutlineArrowTrendingUp style={{ color: '#D97706' }} /> Trailing 14-Day Revenue
+                  <HiOutlineArrowTrendingUp style={{ color: '#79501F' }} /> Revenue by order date
                 </h3>
                 <p style={{ fontSize: '11px', color: '#9CA3AF', margin: '3px 0 0', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
-                  Revenue Performance
+                  Last 14 dates with orders
                 </p>
               </div>
             </div>
@@ -109,7 +118,7 @@ const Dashboard = () => {
                     contentStyle={{ background: '#FFFFFF', border: '1px solid #E5E7EB', borderRadius: '10px', color: '#111827', boxShadow: '0 4px 16px rgba(0,0,0,0.08)' }}
                     cursor={{ stroke: '#E5E7EB' }}
                   />
-                  <Line type="monotone" dataKey="revenue" stroke="#D97706" strokeWidth={2.5} dot={{ fill: '#FFFFFF', stroke: '#D97706', strokeWidth: 2, r: 4 }} activeDot={{ r: 5 }} />
+                  <Line type="monotone" isAnimationActive={!reducedMotion} dataKey="revenue" stroke="#79501F" strokeWidth={2.5} dot={{ fill: '#FFFFFF', stroke: '#79501F', strokeWidth: 2, r: 4 }} activeDot={{ r: 5 }} />
                 </LineChart>
               </ResponsiveContainer>
             </div>
@@ -117,7 +126,7 @@ const Dashboard = () => {
         </div>
 
         <div className="col-lg-4">
-          <div className="glass p-4 h-100 d-flex flex-column">
+          <div className="ops-panel p-4 h-100 d-flex flex-column">
             <h3 style={{ fontSize: '14px', fontWeight: 700, color: '#111827', margin: '0 0 16px' }}>
               Low Stock Alert
             </h3>
@@ -153,7 +162,7 @@ const Dashboard = () => {
       </div>
 
       {/* Live Order Feed — Card Grid */}
-      <div className="glass overflow-hidden">
+      <div className="ops-panel overflow-hidden">
         <div className="d-flex align-items-center justify-content-between px-4 py-3" style={{ borderBottom: '1px solid #F3F4F6' }}>
           <div>
             <h2 style={{ fontFamily: 'DM Sans, sans-serif', fontSize: '15px', fontWeight: 700, color: '#111827', margin: 0 }}>
@@ -173,7 +182,7 @@ const Dashboard = () => {
 
         <div style={{ padding: '16px 20px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
           {orders.slice(0, 8).map((order, i) => (
-            <motion.div
+            <Motion.div
               key={order.id}
               initial={{ opacity: 0, y: 6 }}
               animate={{ opacity: 1, y: 0 }}
@@ -194,7 +203,7 @@ const Dashboard = () => {
             >
               <div>
                 <div className="d-flex align-items-center gap-2 mb-1">
-                  <span style={{ fontFamily: 'DM Mono, monospace', fontWeight: 700, color: '#D97706', fontSize: '13px' }}>
+                  <span style={{ fontFamily: 'DM Mono, monospace', fontWeight: 700, color: '#79501F', fontSize: '13px' }}>
                     #{order.id.slice(-8).toUpperCase()}
                   </span>
                   <span style={{ fontSize: '14px', fontWeight: 600, color: '#111827' }}>
@@ -220,7 +229,7 @@ const Dashboard = () => {
                     : 'N/A'}
                 </p>
               </div>
-            </motion.div>
+            </Motion.div>
           ))}
           {orders.length === 0 && (
             <div className="text-center py-5" style={{ color: '#D1D5DB', fontStyle: 'italic', fontSize: '14px' }}>
@@ -229,7 +238,7 @@ const Dashboard = () => {
           )}
         </div>
       </div>
-    </motion.div>
+    </Motion.div>
   );
 };
 

@@ -19,7 +19,13 @@ const EditProduct   = lazy(() => import('./pages/EditProduct'));
 const Migration     = lazy(() => import('./pages/Migration'));
 
 const queryClient = new QueryClient({
-  defaultOptions: { queries: { staleTime: 2 * 60 * 1000, retry: 1 } },
+  defaultOptions: {
+    queries: {
+      staleTime: 2 * 60 * 1000,
+      retry: (failureCount, error) => failureCount < 1 && ['unavailable', 'deadline-exceeded'].includes(error?.code),
+      retryDelay: 2_000,
+    },
+  },
 });
 
 const Spinner = () => (
@@ -31,9 +37,9 @@ const Spinner = () => (
 );
 
 const AdminLayout = ({ children }) => (
-  <div className="d-flex min-vh-100 bg-obsidian-900 grain-overlay position-relative">
+  <div className="admin-shell">
     <Sidebar />
-    <main className="flex-grow-1 overflow-auto" style={{ maxHeight: '100vh', zIndex: 1 }}>
+    <main className="overflow-auto">
       <ScrollToTop />
       {children}
     </main>
@@ -41,7 +47,7 @@ const AdminLayout = ({ children }) => (
 );
 
 export default function App() {
-  useEffect(() => { initAdminAuthListener(); }, []);
+  useEffect(() => initAdminAuthListener(() => queryClient.clear()), []);
 
   return (
     <QueryClientProvider client={queryClient}>
@@ -77,13 +83,13 @@ export default function App() {
         position="top-right"
         toastOptions={{
           style: {
-            background: '#1A1A24',
-            color: '#E8EAF0',
-            border: '1px solid rgba(139,143,168,0.15)',
+            background: 'var(--color-surface)',
+            color: 'var(--color-text)',
+            border: '1px solid var(--color-border)',
             borderRadius: '12px',
             fontFamily: "'DM Sans', sans-serif",
           },
-          success: { iconTheme: { primary: '#F5A623', secondary: '#0A0A0F' } },
+          success: { iconTheme: { primary: 'var(--color-amber)', secondary: 'var(--color-surface)' } },
         }}
       />
     </QueryClientProvider>

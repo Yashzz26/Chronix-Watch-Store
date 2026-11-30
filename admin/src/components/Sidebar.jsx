@@ -1,5 +1,5 @@
-import { useState, useEffect } from 'react';
-import { NavLink, useNavigate, Link } from 'react-router-dom';
+import { createElement, useState, useEffect } from 'react';
+import { NavLink, useNavigate, useLocation, Link } from 'react-router-dom';
 import { signOut } from 'firebase/auth';
 import { auth, db } from '../lib/firebase';
 import { collection, onSnapshot, query, where } from 'firebase/firestore';
@@ -9,7 +9,6 @@ import {
   HiOutlineUsers, HiOutlineStar, HiOutlineLogout, HiOutlineTicket, HiOutlineMenuAlt2
 } from 'react-icons/hi';
 import toast from 'react-hot-toast';
-import { motion } from 'framer-motion';
 
 const NAV = [
   { label: 'Dashboard', icon: HiOutlineChartBar, to: '/' },
@@ -23,6 +22,7 @@ const NAV = [
 const Sidebar = () => {
   const { adminProfile, admin } = useAdminAuthStore();
   const navigate = useNavigate();
+  const location = useLocation();
   const [collapsed, setCollapsed] = useState(false);
   const [todayRevenue, setTodayRevenue] = useState(0);
   const [todayOrders, setTodayOrders] = useState(0);
@@ -56,8 +56,19 @@ const Sidebar = () => {
     : 'AD';
 
   return (
+    <>
+    <details className="admin-mobile-nav" key={location.pathname}>
+      <summary>Chronix navigation</summary>
+      <nav aria-label="Admin navigation">
+        {NAV.map(({label, to}) => (
+          <NavLink key={to} to={to} end={to === '/'} className="sidebar-nav-link"
+            onClick={event => { event.currentTarget.closest('details').open = false; }}>{label}</NavLink>
+        ))}
+        <button type="button" className="btn btn-obsidian" onClick={handleLogout}>Sign out</button>
+      </nav>
+    </details>
     <aside
-      className="d-flex flex-column transition-all"
+      className="admin-sidebar d-flex flex-column"
       style={{
         width: collapsed ? '72px' : '256px',
         minHeight: '100vh',
@@ -74,28 +85,29 @@ const Sidebar = () => {
       >
         {!collapsed && (
           <Link to="/" className="text-decoration-none">
-            <span className="fw-bold" style={{ fontSize: '1.15rem', color: '#111827', fontFamily: 'DM Sans, sans-serif' }}>
-              Chronix<span style={{ color: '#D97706' }}>.</span>
+            <span className="fw-bold" style={{ fontSize: '1.15rem', color: 'var(--color-text)', fontFamily: 'DM Sans, sans-serif' }}>
+              Chronix<span style={{ color: 'var(--color-amber)' }}>.</span>
             </span>
           </Link>
         )}
         <button
           className="btn border-0 p-1 d-flex align-items-center justify-content-center"
-          onClick={() => setCollapsed(!collapsed)}
+          aria-label={collapsed ? 'Expand navigation' : 'Collapse navigation'}
+          aria-expanded={!collapsed} onClick={() => setCollapsed(!collapsed)}
           style={{
-            color: '#6B7280', borderRadius: '8px',
+            color: 'var(--color-text-2)', borderRadius: '8px',
             background: 'transparent',
             marginLeft: collapsed ? 'auto' : 0,
           }}
           onMouseEnter={e => e.currentTarget.style.background = '#F3F4F6'}
           onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
         >
-          <HiOutlineMenuAlt2 size={22} />
+          <HiOutlineMenuAlt2 size={18} />
         </button>
       </div>
 
       {/* ── Navigation ── */}
-      <nav className="flex-grow-1 overflow-hidden" style={{ padding: '12px 10px' }}>
+      <nav aria-label="Admin navigation" className="flex-grow-1 overflow-hidden" style={{ padding: '12px 10px' }}>
         {NAV.map(({ label, icon: Icon, to }) => (
           <NavLink
             key={label}
@@ -107,18 +119,13 @@ const Sidebar = () => {
             title={collapsed ? label : undefined}
           >
             {({ isActive }) => (
-              <motion.span
-                whileHover={{ scale: 1.02 }}
-                transition={{ duration: 0.12 }}
+              <span
                 className="d-flex align-items-center gap-3 w-100"
                 style={{ pointerEvents: 'none' }}
               >
-                <Icon
-                  size={19}
-                  style={{ flexShrink: 0, color: isActive ? '#111827' : '#9CA3AF' }}
-                />
+                {createElement(Icon, { size: 18, 'aria-hidden': true, style: { flexShrink: 0, color: isActive ? 'var(--color-text)' : 'var(--color-text-2)' } })}
                 {!collapsed && <span>{label}</span>}
-              </motion.span>
+              </span>
             )}
           </NavLink>
         ))}
@@ -135,18 +142,18 @@ const Sidebar = () => {
             borderRadius: '12px',
           }}
         >
-          <p style={{ fontSize: '10px', fontWeight: 700, color: '#9CA3AF', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: '10px' }}>
-            Today's Pulse
+          <p style={{ fontSize: '10px', fontWeight: 700, color: 'var(--color-text-2)', marginBottom: '10px' }}>
+            Today
           </p>
           <div className="d-flex justify-content-between align-items-center mb-2">
-            <span style={{ fontSize: '13px', color: '#6B7280' }}>Revenue</span>
-            <span style={{ fontSize: '13px', fontWeight: 700, color: '#111827', fontFamily: 'DM Mono, monospace' }}>
-              ₹{todayRevenue.toLocaleString()}
+            <span style={{ fontSize: '13px', color: 'var(--color-text-2)' }}>Revenue</span>
+            <span style={{ fontSize: '13px', fontWeight: 700, color: 'var(--color-text)', fontFamily: 'DM Mono, monospace' }}>
+              ₹{todayRevenue.toLocaleString('en-IN')}
             </span>
           </div>
           <div className="d-flex justify-content-between align-items-center">
-            <span style={{ fontSize: '13px', color: '#6B7280' }}>Orders</span>
-            <span style={{ fontSize: '13px', fontWeight: 700, color: '#111827', fontFamily: 'DM Mono, monospace' }}>
+            <span style={{ fontSize: '13px', color: 'var(--color-text-2)' }}>Orders</span>
+            <span style={{ fontSize: '13px', fontWeight: 700, color: 'var(--color-text)', fontFamily: 'DM Mono, monospace' }}>
               {todayOrders}
             </span>
           </div>
@@ -162,15 +169,15 @@ const Sidebar = () => {
           >
             <div
               className="d-flex align-items-center justify-content-center rounded-circle fw-bold flex-shrink-0"
-              style={{ width: '36px', height: '36px', fontSize: '12px', background: '#111827', color: '#FFFFFF' }}
+              style={{ width: '36px', height: '36px', fontSize: '12px', background: 'var(--color-text)', color: '#FFFFFF' }}
             >
               {initials}
             </div>
             <div style={{ minWidth: 0 }}>
-              <p className="mb-0 text-truncate" style={{ fontSize: '13px', fontWeight: 600, color: '#111827' }}>
+              <p className="mb-0 text-truncate" style={{ fontSize: '13px', fontWeight: 600, color: 'var(--color-text)' }}>
                 {adminProfile?.name || 'Admin'}
               </p>
-              <p className="mb-0 text-truncate" style={{ fontSize: '11px', color: '#9CA3AF' }}>
+              <p className="mb-0 text-truncate" style={{ fontSize: '11px', color: 'var(--color-text-2)' }}>
                 {admin?.email}
               </p>
             </div>
@@ -178,7 +185,7 @@ const Sidebar = () => {
         ) : (
           <div
             className="d-flex align-items-center justify-content-center rounded-circle fw-bold mx-auto mb-2 cursor-pointer"
-            style={{ width: '38px', height: '38px', fontSize: '12px', background: '#111827', color: '#FFFFFF' }}
+            style={{ width: '38px', height: '38px', fontSize: '12px', background: 'var(--color-text)', color: '#FFFFFF' }}
             title={adminProfile?.name || 'Admin'}
           >
             {initials}
@@ -187,15 +194,15 @@ const Sidebar = () => {
 
         <button
           onClick={handleLogout}
-          className={`btn border-0 w-100 d-flex align-items-center py-2 shadow-none transition-all ${collapsed ? 'justify-content-center px-2' : 'gap-3 px-3'}`}
-          style={{ fontSize: '13px', borderRadius: '10px', color: '#6B7280', fontWeight: 500 }}
+          className={`btn border-0 w-100 d-flex align-items-center py-2 shadow-none  ${collapsed ? 'justify-content-center px-2' : 'gap-3 px-3'}`}
+          style={{ fontSize: '13px', borderRadius: '10px', color: 'var(--color-text-2)', fontWeight: 500 }}
           title={collapsed ? 'Sign Out' : undefined}
           onMouseEnter={e => {
             e.currentTarget.style.color = '#991B1B';
             e.currentTarget.style.backgroundColor = '#FEE2E2';
           }}
           onMouseLeave={e => {
-            e.currentTarget.style.color = '#6B7280';
+            e.currentTarget.style.color = 'var(--color-text-2)';
             e.currentTarget.style.backgroundColor = '';
           }}
         >
@@ -204,6 +211,7 @@ const Sidebar = () => {
         </button>
       </div>
     </aside>
+    </>
   );
 };
 

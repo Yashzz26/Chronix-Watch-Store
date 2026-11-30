@@ -1,91 +1,104 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useReducedMotion } from 'framer-motion';
 import { Link } from 'react-router-dom';
 import { HiArrowLongRight } from 'react-icons/hi2';
 import { collection, limit, onSnapshot, orderBy, query } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import useCartStore from '../store/cartStore';
-import WatchModel from '../components/ui/WatchModel';
-import SkeletonHero from '../components/ui/SkeletonHero';
+import ErrorBoundary from '../components/ErrorBoundary';
 import NewArrivals from '../components/NewArrivals';
 import './home.css';
 
-const stats = [
-  {
-    value: '48 hrs',
-    label: 'Service response',
-    detail: 'Average support ticket resolution time this quarter.'
-  },
-  {
-    value: '850+',
-    label: 'Repairs handled',
-    detail: 'Completed at our Mumbai workshop since 2018.'
-  },
-  {
-    value: '2 yrs',
-    label: 'Warranty coverage',
-    detail: 'Movement + water resistance included with every watch.'
-  }
+const WatchModel = lazy(() => import('../components/ui/WatchModel'));
+
+function WatchStage() {
+  const stage = useRef(null);
+  const reducedMotion = useReducedMotion();
+  const [visible, setVisible] = useState(false);
+  const [requested, setRequested] = useState(false);
+  const [ready, setReady] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [desktopPointer] = useState(() => matchMedia('(hover: hover) and (pointer: fine)').matches);
+  const autoStarted = useRef(false);
+  const onReady = useCallback(() => setReady(true), []);
+  const onFailed = useCallback(() => setFailed(true), []);
+
+  useEffect(() => {
+    const observer = new IntersectionObserver(([entry]) => {
+      setVisible(entry.isIntersecting);
+      if (entry.isIntersecting && desktopPointer && !reducedMotion && !autoStarted.current) {
+        autoStarted.current = true;
+        setRequested(true);
+      }
+    });
+    observer.observe(stage.current);
+    return () => observer.disconnect();
+  }, [desktopPointer, reducedMotion]);
+
+  return (
+    <figure className="home-hero__visual">
+      <div ref={stage} className={`home-hero__canvas ${ready && !failed ? 'is-ready' : ''}`}>
+        <img className="home-hero__poster" src="/images/homewatch-poster.webp"
+          alt={ready && !failed ? "" : "Front view of the steel watch with a blue bezel"} width="585" height="782" fetchPriority="high" />
+        {requested && !failed && (
+          <div className="home-hero__interactive" tabIndex={ready ? 0 : undefined}
+            role="group" aria-label="Interactive watch. Drag or use the arrow keys to turn it.">
+            <ErrorBoundary fallback={null} onError={onFailed}>
+              <Suspense fallback={null}>
+                <WatchModel onReady={onReady} visible={visible} stage={stage} reducedMotion={reducedMotion} />
+              </Suspense>
+            </ErrorBoundary>
+          </div>
+        )}
+      </div>
+      <figcaption className="home-hero__note">
+        <span>Dial and bracelet</span>
+        {failed ? <span>3D view unavailable</span> : requested ? (
+          ready ? (
+            <button type="button" className="home-view-control" onClick={() => { setRequested(false); setReady(false); }}>
+              Return to still view
+            </button>
+          ) : <span role="status">Loading 3D view</span>
+        ) : (
+          <button type="button" className="home-view-control" onClick={() => setRequested(true)}>
+            Explore in 3D
+          </button>
+        )}
+      </figcaption>
+    </figure>
+  );
+}
+
+const collections = [
+  { title: 'All watches', description: 'Compare watches by case, dial, and strap.', link: '/allcollection' },
+  { title: 'Gifts for her', description: 'Browse the gift collection.', link: '/giftsforher' },
+  { title: 'Gifts for him', description: 'Browse the gift collection.', link: '/giftsforhim' },
 ];
 
 const highlights = [
-  {
-    tag: 'Regulated in-house',
-    title: 'Honest automatic movements',
-    description: 'Every automatic ships with a regulated NH35 tuned to +/-10 seconds a day before it leaves our bench.'
-  },
-  {
-    tag: 'Daily wear',
-    title: 'Comfort-first bracelets',
-    description: 'Solid links, chamfered edges, and five micro-adjust points keep the fit light even in humid weather.'
-  },
-  {
-    tag: 'Readable dials',
-    title: 'No-nonsense typography',
-    description: 'Applied markers, AR-coated sapphire, and restrained text so you can read the time at a glance.'
-  }
+  { tag: 'Movement', title: 'What powers the watch', description: 'Check the movement on the product page before choosing a watch.' },
+  { tag: 'Fit', title: 'How it sits on the wrist', description: 'Compare case sizes, bracelet styles, and strap options.' },
+  { tag: 'Dial', title: 'How it reads at a glance', description: 'Look at the hands, markers, and contrast in the product photos.' },
 ];
 
 const materials = [
-  {
-    title: '316L stainless steel',
-    description: 'Hypoallergenic steel with brushed and polished surfaces that can be refinished years later.'
-  },
-  {
-    title: 'Sapphire crystal',
-    description: 'Double-domed with clear anti-reflective coating to keep glare down indoors and outside.'
-  },
-  {
-    title: 'Vegetable-tanned leather',
-    description: 'Sealed edges and quick-release pins for humid days and easy swaps.'
-  },
-  {
-    title: 'Seiko NH35 movement',
-    description: 'Serviceable, dependable, and easy to regulate anywhere in the world.'
-  }
+  { title: 'Steel', description: 'Look at how brushed and polished surfaces catch the light.' },
+  { title: 'Crystal', description: 'Check the product specifications for the crystal used on each watch.' },
+  { title: 'Leather', description: 'Compare strap textures and colors in the product gallery.' },
+  { title: 'Movement', description: 'Check the individual watch listing for its movement and specifications.' },
 ];
 
 const stories = [
-  {
-    title: 'Design notes',
-    description: 'A short read on how we slimmed the bezel and dial text for the new Classic Series.',
-    link: '/about'
-  },
-  {
-    title: 'Ownership checklist',
-    description: 'What we inspect before shipping and how to keep the watch looking fresh.',
-    link: '/allcollection'
-  },
-  {
-    title: 'Service promise',
-    description: 'Plain-language coverage for the included two-year warranty.',
-    link: '/about'
-  }
+  { title: 'Design notes', description: 'Read about the studio and its approach to watch design.', link: '/about' },
+  { title: 'Choosing a watch', description: 'Compare the watches in the current collection.', link: '/allcollection' },
+  { title: 'About Chronix', description: 'Get to know the workshop behind the storefront.', link: '/about' },
 ];
 
 export default function Home() {
   const addItem = useCartStore((state) => state.addItem);
   const [dbProducts, setDbProducts] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [catalogError, setCatalogError] = useState(false);
 
   useEffect(() => {
     const q = query(collection(db, 'products'), orderBy('createdAt', 'desc'), limit(8));
@@ -95,7 +108,7 @@ export default function Home() {
         setDbProducts(snapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() })));
         setLoading(false);
       },
-      () => setLoading(false)
+      () => { setCatalogError(true); setLoading(false); }
     );
 
     return () => unsubscribe();
@@ -105,66 +118,51 @@ export default function Home() {
 
   return (
     <div className="home">
-      {loading ? (
-        <SkeletonHero />
-      ) : (
-        <section className="home-hero">
-          <div className="container home-hero__grid">
-            <div>
-              <p className="home-eyebrow">Spring 2026 drop</p>
-              <h1 className="home-hero__title">Watches built to be worn, not stored.</h1>
-              <p className="home-lead">
-                Less manifesto, more clarity. We design everyday watches with serviceable parts, realistic pricing,
-                and support that writes back in plain language.
-              </p>
-              <div className="home-hero__actions">
-                <Link to="/allcollection" className="btn-chronix btn-chronix-primary">
-                  Shop the line
-                </Link>
-                <Link to="/about" className="home-hero__link">
-                  Meet the workshop <HiArrowLongRight size={20} />
-                </Link>
-              </div>
-            </div>
-            <div className="home-hero__visual">
-              <div className="home-hero__badge">Ships free across India</div>
-              <div className="home-hero__canvas">
-                <WatchModel />
-              </div>
-              <p className="home-hero__note">Rendered from the same CAD file we hand off to production.</p>
+      <section className="home-hero" aria-labelledby="home-hero-heading">
+        <div className="container home-hero__grid">
+          <div className="home-hero__copy">
+            <p className="home-eyebrow">Chronix watch collection</p>
+            <h1 id="home-hero-heading" className="home-hero__title">Watches built to be worn</h1>
+            <p className="home-lead">
+              Explore everyday watches and compare the details that matter on the wrist.
+            </p>
+            <div className="home-hero__actions">
+              <Link to="/allcollection" className="btn-chronix btn-chronix-primary">Explore the collection</Link>
+              <Link to="/about" className="home-hero__link">
+                Meet the workshop <HiArrowLongRight size={18} aria-hidden="true" />
+              </Link>
             </div>
           </div>
-        </section>
-      )}
+          <WatchStage />
+        </div>
+      </section>
 
-      <section className="home-section">
+      <section className="home-section home-collections" aria-label="Watch collections">
         <div className="container home-stat-grid">
-          {stats.map((stat) => (
-            <article key={stat.label} className="home-stat">
-              <div className="home-stat__value">{stat.value}</div>
-              <div className="home-stat__label">{stat.label}</div>
-              <p className="home-stat__detail">{stat.detail}</p>
-            </article>
+          {collections.map(({ title, description, link }) => (
+            <Link key={link} to={link} className="home-collection-link">
+              <span>{title}<HiArrowLongRight size={18} aria-hidden="true" /></span>
+              <small>{description}</small>
+            </Link>
           ))}
         </div>
       </section>
 
-      <NewArrivals products={newArrivals} loading={loading} addItem={addItem} />
+      <NewArrivals products={newArrivals} loading={loading} unavailable={catalogError} addItem={addItem} />
 
       <section className="story-section">
         <div className="container">
           <div className="story-grid">
             <div className="story-image">
-              <img src="/assets/images/mechanism.png" alt="Macro photograph of a Chronix watch movement" loading="lazy" />
+              <img src="/assets/images/mechanism.png" alt="Close-up of a watch movement" loading="lazy" />
             </div>
             <div className="story-content">
-              <p className="tag">HOROLOGICAL STORY</p>
-              <h2>Crafting the Second.</h2>
+              <p className="tag">From the workshop</p>
+              <h2>Inside the watch</h2>
               <p>
-                Every Chronix watch is a result of hours of design and engineering. We believe that a timepiece
-                shouldn&apos;t just tell time — it should embody it.
+                Look closer at the movement, dial, and hands that give a watch its character.
               </p>
-              <button className="secondary-btn">READ OUR STORY</button>
+              <Link to="/about" className="subtle-link">Read about the workshop <HiArrowLongRight size={18} aria-hidden="true" /></Link>
             </div>
           </div>
         </div>
@@ -174,19 +172,14 @@ export default function Home() {
         <div className="container">
           <div className="story-grid reverse">
             <div className="story-content">
-              <p className="tag">MATERIAL MATTERS</p>
-              <h2>Built to Last.</h2>
+              <p className="tag">Materials and finishes</p>
+              <h2>Details you can see</h2>
               <p>
-                We source high-grade materials and engineer every component for durability, precision, and long-term
-                performance.
+                A finish can change how a watch looks and feels on the wrist. Use the product gallery and specifications to compare individual pieces.
               </p>
-              <div className="specs">
-                <span>10 ATM</span>
-                <span>72 HRS</span>
-              </div>
             </div>
             <div className="story-image">
-              <img src="/assets/images/watchmaker.png" alt="Chronix watchmaker assembling a case" loading="lazy" />
+              <img src="/assets/images/watchmaker.png" alt="Watchmaker working at a bench" loading="lazy" />
             </div>
           </div>
         </div>
@@ -196,9 +189,9 @@ export default function Home() {
         <div className="container">
           <div className="home-section__header">
             <p className="home-eyebrow">Why Chronix</p>
-            <h2>Everyday details we refuse to skip.</h2>
+            <h2>What to look for on the wrist</h2>
             <p className="home-lead">
-              Clear copy, grounded materials, and a support team that replies within two business days.
+              Start with the details you will notice every day.
             </p>
           </div>
           <div className="home-highlight-grid">
@@ -217,13 +210,13 @@ export default function Home() {
         <div className="container">
           <div className="home-section__header">
             <p className="home-eyebrow">Materials</p>
-            <h2>Tools first, luxury second.</h2>
-            <p className="home-lead">Everything we use can be serviced locally. No mystery alloys or glued parts.</p>
+            <h2>A closer look at materials</h2>
+            <p className="home-lead">Use each watch’s product page to confirm its materials and finish.</p>
           </div>
           <div className="home-material-grid">
             {materials.map((item) => (
               <article key={item.title} className="home-material-card">
-                <h4>{item.title}</h4>
+                <h3>{item.title}</h3>
                 <p>{item.description}</p>
               </article>
             ))}
@@ -235,7 +228,7 @@ export default function Home() {
         <div className="container">
           <div className="home-section__header">
             <p className="home-eyebrow">Notes from the bench</p>
-            <h2>Short reads, zero fluff.</h2>
+            <h2>Notes from the workshop</h2>
           </div>
           <div className="home-stories__grid">
             {stories.map((story) => (
@@ -255,13 +248,13 @@ export default function Home() {
         <div className="container">
           <div className="cta-card">
             <p className="home-eyebrow">Ready when you are</p>
-            <h2>Book a video sizing or drop by the studio.</h2>
+            <h2>Find your next watch</h2>
             <p className="home-lead">
-              Put the watch on alongside our team, ask honest questions, and only check out when it feels right.
+              Explore the collection or get to know the studio.
             </p>
             <div className="home-hero__actions home-hero__actions--center">
               <Link to="/about" className="btn-chronix btn-gold">
-                Book a fitting
+                About the workshop
               </Link>
               <Link to="/allcollection" className="home-hero__link">
                 Browse the catalog <HiArrowLongRight size={20} />

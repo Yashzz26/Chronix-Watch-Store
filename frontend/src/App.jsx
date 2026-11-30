@@ -7,6 +7,7 @@ import Navbar from './components/layout/Navbar';
 import Footer from './components/layout/Footer';
 import ScrollToTop from './components/layout/ScrollToTop';
 import useAuthStore, { initAuthListener } from './store/authStore';
+import ErrorBoundary from './components/ErrorBoundary';
 import ProtectedRoute from './components/ProtectedRoute';
 
 const Home           = lazy(() => import('./pages/Home'));
@@ -69,8 +70,9 @@ export default function App() {
     <div className="min-vh-100 bg-bg text-t1 d-flex flex-column">
       <ScrollToTop />
       {!isInvoicePage && <Navbar />}
-      <main className={`flex-grow-1 ${!isInvoicePage ? 'pb-5 mb-5' : ''}`}>
+      <main id="main-content" className={`flex-grow-1 ${!isInvoicePage ? 'pb-5 mb-5' : ''}`}>
 
+        <ErrorBoundary key={location.pathname}>
         <Suspense fallback={<Loader />}>
           <Routes>
             <Route path="/"                   element={<Home />} />
@@ -92,21 +94,22 @@ export default function App() {
             <Route path="*"                   element={<NotFound />} />
           </Routes>
         </Suspense>
+        </ErrorBoundary>
       </main>
       {!isInvoicePage && <Footer />}
       <Toaster
         position="top-right"
         toastOptions={{
           style: {
-            background: '#0F0F0F',
-            color: '#F0EDE8',
-            border: '1px solid #2A2A2A',
+            background: 'var(--s1)',
+            color: 'var(--t1)',
+            border: '1px solid var(--border)',
             borderRadius: '8px',
-            fontFamily: "'Outfit', sans-serif",
+            fontFamily: "var(--font-body)",
             fontSize: '14px',
           },
-          success: { iconTheme: { primary: '#D4AF37', secondary: '#080808' } },
-          error:   { iconTheme: { primary: '#C0392B', secondary: '#080808' } },
+          success: { iconTheme: { primary: 'var(--gold)', secondary: 'var(--s1)' } },
+          error:   { iconTheme: { primary: 'var(--color-danger)', secondary: 'var(--s1)' } },
         }}
       />
     </div>

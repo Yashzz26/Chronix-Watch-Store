@@ -1,125 +1,101 @@
-/**
- * WatchModel.jsx — Production-Ready 3D Watch Viewer
- *
- * Root cause of vanishing model was:
- *   PresentationControls with `snap` (spring reset) + manual useFrame
- *   rotation.y accumulation were fighting each other. On mouse release,
- *   the spring tried to reset while useFrame kept adding rotation,
- *   pushing the model outside the camera frustum → invisible.
- *
- * Fix:
- *   Use OrbitControls with autoRotate instead.
- *   OrbitControls.autoRotate natively pauses during interaction and
- *   resumes after — zero conflict, zero disappearing.
- */
-
-import { Suspense, useLayoutEffect } from 'react';
-import { Canvas } from '@react-three/fiber';
-import { useGLTF, Html, OrbitControls } from '@react-three/drei';
+import { Suspense, useEffect, useMemo, useRef } from 'react';
+import { Canvas, useLoader, useThree } from '@react-three/fiber';
+import { OrbitControls } from '@react-three/drei';
 import { Box3, Vector3 } from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 
-// ─────────────────────────────────────────────────────────────
-// LOADER
-// ─────────────────────────────────────────────────────────────
-function Loader() {
-  return (
-    <Html center>
-      <div style={{
-        color: '#d4af37',
-        fontFamily: 'serif',
-        letterSpacing: '0.2em',
-        fontSize: '0.75rem',
-        fontWeight: '700',
-        textTransform: 'uppercase',
-        whiteSpace: 'nowrap',
-        opacity: 0.85,
-      }}>
-        Loading...
-      </div>
-    </Html>
-  );
-}
-
-// ─────────────────────────────────────────────────────────────
-// MODEL — Centers + normalizes the GLB to origin
-// ─────────────────────────────────────────────────────────────
-function Model() {
-  const { scene } = useGLTF('/homewatch.glb');
-
-  // Center and normalize size once, before first render
-  useLayoutEffect(() => {
-    if (!scene) return;
+function Watch({ onReady, visible, reducedMotion, stage }) {
+  const { scene } = useLoader(GLTFLoader, '/homewatch.glb');
+  const pivot = useRef(null);
+  const inspected = useRef(false);
+  const invalidate = useThree((state) => state.invalidate);
+  const { center, scale } = useMemo(() => {
     const box = new Box3().setFromObject(scene);
-    const center = new Vector3();
-    const size = new Vector3();
-    box.getCenter(center);
-    box.getSize(size);
-
-    // Shift to world origin
-    scene.position.sub(center);
-
-    // Normalize: fit into a 2-unit bounding box
-    const maxDim = Math.max(size.x, size.y, size.z);
-    if (maxDim > 0) scene.scale.setScalar(2 / maxDim);
+    const size = box.getSize(new Vector3());
+    return {
+      center: box.getCenter(new Vector3()).toArray().map(value => -value),
+      scale: 2 / Math.max(size.x, size.y, size.z, Number.EPSILON),
+    };
   }, [scene]);
 
-  return <primitive object={scene} />;
-}
+  useEffect(() => {
+    onReady();
+  }, [onReady]);
 
-// ─────────────────────────────────────────────────────────────
-// WATCHMODEL — Canvas wrapper
-// ─────────────────────────────────────────────────────────────
-export default function WatchModel() {
+  useEffect(() => {
+    if (!visible || reducedMotion) return;
+    let frame = 0;
+    const updateAngle = () => {
+      frame = 0;
+      if (inspected.current || !stage.current || !pivot.current) return;
+      const { top, height } = stage.current.getBoundingClientRect();
+      if (!height) return;
+      const angle = Math.max(0, Math.min(1, -top / height)) * 0.65;
+      if (pivot.current.rotation.y === angle) return;
+      pivot.current.rotation.y = angle;
+      invalidate();
+    };
+    const onScroll = () => {
+      if (!frame && !inspected.current) frame = requestAnimationFrame(updateAngle);
+    };
+    updateAngle();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      cancelAnimationFrame(frame);
+    };
+  }, [invalidate, reducedMotion, stage, visible]);
+
+  useEffect(() => {
+    if (!visible) return;
+    const viewport = stage.current.querySelector('.home-hero__interactive');
+    const turnWatch = (event) => {
+      const direction = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -1, ArrowDown: 1 }[event.key];
+      if (!direction || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      event.preventDefault();
+      inspected.current = true;
+      const rotation = pivot.current.rotation;
+      if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') rotation.y += direction * 0.15;
+      else rotation.x = Math.max(-0.6, Math.min(0.6, rotation.x + direction * 0.1));
+      invalidate();
+    };
+    viewport.addEventListener('keydown', turnWatch);
+    return () => viewport.removeEventListener('keydown', turnWatch);
+  }, [invalidate, stage, visible]);
+
   return (
-    <div style={{ width: '100%', height: '100%', position: 'relative', touchAction: 'none' }}>
-      <Canvas
-        dpr={[1, 1.5]}
-        gl={{ antialias: true, alpha: true }}
-        camera={{ position: [0, 0, 5], fov: 45, near: 0.01, far: 500 }}
-        style={{ width: '100%', height: '100%', display: 'block', touchAction: 'none' }}
-      >
-        <Suspense fallback={<Loader />}>
-
-          {/* Luxury 4-point lighting rig */}
-          <ambientLight intensity={0.35} />
-          <directionalLight position={[4, 8, 4]} intensity={1.8} color="#ffffff" />
-          <directionalLight position={[-4, 2, -4]} intensity={0.5} color="#c8d8ff" />
-          <spotLight
-            position={[0, 6, -5]}
-            intensity={3}
-            color="#d4af37"
-            penumbra={1}
-            angle={0.5}
-            distance={30}
-          />
-
-          {/* 
-            OrbitControls with autoRotate:
-            - autoRotate spins the model when idle
-            - Automatically PAUSES when user clicks/drags
-            - Automatically RESUMES after mouse release
-            - No conflict with any useFrame animation → model NEVER disappears
-            - enablePan=false keeps it focused on the product
-            - enableZoom=false prevents accidental zoom-outs
-            - polar angle clamped so model stays upright
-          */}
-          <OrbitControls
-            autoRotate
-            autoRotateSpeed={1.5}
-            enableZoom={false}
-            enablePan={false}
-            minPolarAngle={Math.PI / 4}
-            maxPolarAngle={Math.PI / 1.7}
-            enableDamping
-            dampingFactor={0.08}
-          />
-
-          <Model />
-
-        </Suspense>
-      </Canvas>
-    </div>
+    <>
+      <group ref={pivot} scale={scale}>
+        <primitive object={scene} position={center} />
+      </group>
+      <OrbitControls
+        onStart={() => { inspected.current = true; }}
+        enabled={visible}
+        enablePan={false}
+        enableZoom={false}
+        enableDamping={!reducedMotion}
+        minPolarAngle={Math.PI / 4}
+        maxPolarAngle={Math.PI / 1.5}
+      />
+    </>
   );
 }
 
-useGLTF.preload('/homewatch.glb');
+export default function WatchModel({ onReady, visible, reducedMotion, stage }) {
+  return (
+    <Canvas
+      dpr={[1, 1.5]}
+      frameloop={visible ? 'demand' : 'never'}
+      camera={{ position: [0, 0, 3.9], fov: 42, near: 0.1, far: 30 }}
+      aria-label="Interactive watch. Drag to turn the watch."
+    >
+      <ambientLight intensity={0.55} />
+      <directionalLight position={[4, 6, 5]} intensity={2} />
+      <directionalLight position={[-4, 1, 2]} intensity={0.75} color="#e5edf5" />
+      <directionalLight position={[1, 4, -4]} intensity={1.8} color="#eed9b7" />
+      <Suspense fallback={null}>
+        <Watch onReady={onReady} visible={visible} reducedMotion={reducedMotion} stage={stage} />
+      </Suspense>
+    </Canvas>
+  );
+}

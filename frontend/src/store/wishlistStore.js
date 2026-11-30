@@ -64,7 +64,7 @@ const useWishlistStore = create(
                   headers,
                   body: JSON.stringify({ productId: item.id }),
                 });
-              } catch (err) {
+              } catch {
                 console.warn('[Wishlist] Failed to sync local item to server:', item.id);
               }
             }

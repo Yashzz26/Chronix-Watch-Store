@@ -33,3 +33,19 @@ frontend/lint-results*.txt
 # OS
 Thumbs.db
 ehthumbs.db
+
+# Local environments, provider state and artifacts
+.env.*
+!.env.example
+.vercel/
+.firebase/
+serviceAccountKey*.json
+*firebase-adminsdk*.json
+*.pem
+*.key
+*.p12
+*.pfx
+playwright-report/
+test-results/
+.cache/
+/.agents/skills/unslop/

@@ -6,30 +6,22 @@ const morgan = require('morgan');
 
 const app = express();
 
-// Build allowed origins from environment + localhost defaults
-const allowedOrigins = [
-  'http://localhost:3000',
-  'http://localhost:5173',
-  'http://localhost:5174',
-];
-// Support single URL or comma-separated list: FRONTEND_URL=https://chronix.vercel.app,https://www.chronix.com
-if (process.env.FRONTEND_URL) {
-  process.env.FRONTEND_URL.split(',').forEach(url => {
-    const trimmed = url.trim();
-    if (trimmed) allowedOrigins.push(trimmed);
-  });
-}
+const developmentOrigins = [3000, 5173, 5174].flatMap(port => [
+  `http://localhost:${port}`, `http://127.0.0.1:${port}`,
+]);
+const configuredOrigins = (process.env.FRONTEND_URL || '').split(',').map(url => url.trim()).filter(Boolean);
+const allowedOrigins = new Set([
+  ...configuredOrigins,
+  ...(process.env.NODE_ENV === 'production' ? [] : developmentOrigins),
+]);
 
 app.use(helmet());
 app.use(cors({
   origin: (origin, callback) => {
-    // Allow requests with no origin (mobile apps, curl, server-to-server)
-    if (!origin) return callback(null, true);
-    // Allow any localhost port in development
-    if (origin.startsWith('http://localhost:')) return callback(null, true);
-    // Check against the allowed origins list
-    if (allowedOrigins.includes(origin)) return callback(null, true);
-    callback(new Error(`CORS blocked: ${origin} not in whitelist`));
+    if (!origin || allowedOrigins.has(origin)) return callback(null, true);
+    const error = new Error('Origin is not allowed');
+    error.code = 'CORS_ORIGIN_DENIED';
+    return callback(error);
   },
   credentials: true,
 }));
@@ -51,6 +43,7 @@ app.get('/health', (req, res) => {
     message: 'Chronix API is running',
     timestamp: new Date().toISOString(),
     env: process.env.NODE_ENV || 'development',
+    ...(process.env.RENDER_GIT_COMMIT ? { commit: process.env.RENDER_GIT_COMMIT } : {}),
   });
 });
 
@@ -61,13 +54,16 @@ app.use((req, res) => {
 
 // Global error handler
 app.use((err, req, res, next) => {
-  console.error('Unhandled error:', err);
+  if (err.code === 'CORS_ORIGIN_DENIED') return res.status(403).json({ error: err.message });
+  if (err.type === 'entity.parse.failed') return res.status(400).json({ error: 'Invalid JSON request' });
+  if (err.type === 'entity.too.large') return res.status(413).json({ error: 'Request is too large' });
+  console.error('Unhandled API error:', err.name);
   res.status(500).json({ error: 'Internal server error' });
 });
 
 const PORT = process.env.PORT || 5000;
 
-if (process.env.NODE_ENV !== 'production') {
+if (require.main === module) {
   app.listen(PORT, () => {
     console.log(`🚀 Chronix backend running on http://localhost:${PORT}`);
     console.log(`📡 Health check: http://localhost:${PORT}/health`);

@@ -1,66 +1,47 @@
-import { useEffect } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { HiOutlineCheckCircle } from 'react-icons/hi2';
+import { useEffect, useState } from 'react';
+import { Link, useLocation } from 'react-router-dom';
+import { doc, getDocFromServer } from 'firebase/firestore';
+import { auth, db } from '../lib/firebase';
+import { readStoredAmounts } from '../utils/orderAmounts';
+import { formatRupees } from '../utils/formatRupees';
+import '../components/catalog.css';
 
 export default function Confirmation() {
-  const location = useLocation();
-  const navigate = useNavigate();
-  const orderId = location.state?.orderId;
-  const displayId = location.state?.displayId;
+  const { state } = useLocation();
+  const orderId = typeof state?.orderId === 'string' && !state.orderId.includes('/') ? state.orderId : '';
+  const [result, setResult] = useState(null);
+  const [attempt, setAttempt] = useState(0);
+  const current = result?.id === orderId && result.attempt === attempt ? result : null;
 
-  // Section 2.12 — Access guard
   useEffect(() => {
-    if (!orderId && !displayId) {
-      navigate('/', { replace: true });
-    }
-  }, [orderId, displayId, navigate]);
+    if (!orderId) return;
+    let active = true;
+    getDocFromServer(doc(db, 'orders', orderId))
+      .then(snapshot => {
+        const order = snapshot.data();
+        if (active) setResult({ id: orderId, attempt, order: order && order.userId === auth.currentUser?.uid ? order : null });
+      })
+      .catch(() => { if (active) setResult({ id: orderId, attempt, error: true }); });
+    return () => { active = false; };
+  }, [orderId, attempt]);
 
-  if (!orderId && !displayId) return null;
+  const order = current?.order;
+  const status = order?.status?.replaceAll('_', ' ');
+  const payment = order?.paymentMethod === 'cod' ? 'Cash on delivery' :
+    ['paid', 'shipped', 'delivered'].includes(order?.status) && order?.razorpayDetails ? 'Payment verified' :
+    'See order history for payment status';
 
-  return (
-    <div className="container min-vh-100 d-flex flex-column align-items-center justify-content-center p-4 text-center mx-auto" style={{ maxWidth: 600 }}>
-      <motion.div
-        initial={{ scale: 0, opacity: 0 }}
-        animate={{ scale: 1, opacity: 1 }}
-        transition={{ type: "spring", stiffness: 260, damping: 20 }}
-        className="text-gold mb-5"
-        style={{ width: 100, height: 100 }}
-      >
-        <HiOutlineCheckCircle size="100%" />
-      </motion.div>
-
-      <motion.h1
-        initial={{ y: 20, opacity: 0 }}
-        animate={{ y: 0, opacity: 1 }}
-        transition={{ delay: 0.2 }}
-        className="font-display display-3 text-t1 mb-4"
-      >
-        Welcome to the <br /> <span className="text-gold">Chronix Circle.</span>
-      </motion.h1>
-
-      <motion.div
-        initial={{ y: 20, opacity: 0 }}
-        animate={{ y: 0, opacity: 1 }}
-        transition={{ delay: 0.3 }}
-        className="mb-5"
-      >
-        <p className="text-t2 fs-5 mb-5">Your reservation has been successfully accepted.</p>
-        <div className="d-inline-block px-5 py-3 bg-s1 border border-border rounded-3 shadow-lg">
-          <p className="text-[0.65rem] uppercase text-t3 tracking-widest mb-1">Reservation Reference</p>
-          <p className="text-gold font-mono fw-bold h4 mb-0">#{displayId || (orderId ? orderId.slice(-8).toUpperCase() : 'PENDING')}</p>
-        </div>
-      </motion.div>
-
-      <motion.div
-        initial={{ y: 20, opacity: 0 }}
-        animate={{ y: 0, opacity: 1 }}
-        transition={{ delay: 0.4 }}
-      >
-        <Link to="/" className="btn-chronix-ghost py-3 px-5 text-decoration-none">
-          Keep Exploring
-        </Link>
-      </motion.div>
-    </div>
-  );
+  return <div className="container ledger-page order-receipt">
+    <header className="ledger-heading"><p>Order history</p><h1>{order ? 'Order details' : 'Check your order'}</h1></header>
+    {!orderId ? <p>Open order history to find your order.</p> :
+      !current ? <p role="status">Checking your order…</p> :
+      !order ? <div className="ledger-state"><p role="alert">Order details could not be verified.</p><button className="ledger-button" onClick={() => setAttempt(value => value + 1)}>Try again</button></div> :
+      <section className="ledger-state" aria-label="Order summary">
+        <dl className="ledger-receipt"><dt>Reference</dt><dd>{order.orderDisplayId || orderId}</dd><dt>Order status</dt><dd>{status || 'Unavailable'}</dd><dt>Payment</dt><dd>{payment}</dd></dl>
+        <h2>Purchased watches</h2>
+        <ul className="ledger-receipt-items">{(order.items || []).map((item, index) => <li key={index}>{item.name || 'Watch'} × {item.qty}</li>)}</ul>
+        <dl className="ledger-receipt"><dt>Total</dt><dd>{formatRupees(readStoredAmounts(order).total)}</dd></dl>
+      </section>}
+    <div className="ledger-pages"><Link className="ledger-button ledger-primary" to="/orders">View order history</Link><Link className="ledger-button" to="/allcollection">Continue shopping</Link></div>
+  </div>;
 }
-import { motion } from 'framer-motion';

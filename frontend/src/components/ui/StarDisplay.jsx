@@ -13,7 +13,7 @@ import React from 'react';
 export default function StarDisplay({ rating = 0, count = 0, size = '0.75rem', showEmpty = true }) {
   if (!count && !showEmpty) return null;
 
-  const safeRating = Math.max(0, Math.min(5, Number(rating) || 0));
+  const safeRating = Math.max(0, Math.min(5, Number(count) > 0 ? Number(rating) || 0 : 0));
   const fullStars = Math.floor(safeRating);
   const hasHalf = safeRating - fullStars >= 0.3 && safeRating - fullStars < 0.8;
   const emptyStars = 5 - fullStars - (hasHalf ? 1 : 0);

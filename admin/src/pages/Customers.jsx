@@ -1,8 +1,8 @@
+import OperationsDialog from '../components/OperationsDialog';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { collection, getDocs, query, where, orderBy } from 'firebase/firestore';
 import { db } from '../lib/firebase';
-import { motion, AnimatePresence } from 'framer-motion';
 import { HiOutlineX } from 'react-icons/hi';
 
 const getStatusClass = (status) => {
@@ -15,9 +15,10 @@ const getStatusClass = (status) => {
 };
 
 const Customers = () => {
+  const [search, setSearch] = useState('');
   const [selectedCustomer, setSelectedCustomer] = useState(null);
 
-  const { data: customers = [], isLoading } = useQuery({
+  const { data: customers = [], isLoading, isError, refetch } = useQuery({
     queryKey: ['admin-customers'],
     queryFn: async () => {
       const snapshot = await getDocs(query(collection(db, 'users'), where('role', '==', 'customer')));
@@ -25,11 +26,11 @@ const Customers = () => {
     },
   });
 
-  const { data: customerOrders = [], isLoading: ordersLoading } = useQuery({
-    queryKey: ['customer-orders', selectedCustomer?.uid],
+  const { data: customerOrders = [], isLoading: ordersLoading, isError: ordersError, refetch: refreshOrders } = useQuery({
+    queryKey: ['customer-orders', selectedCustomer?.id],
     queryFn: async () => {
       if (!selectedCustomer) return [];
-      const snapshot = await getDocs(query(collection(db, 'orders'), where('userId', '==', selectedCustomer.uid), orderBy('createdAt', 'desc')));
+      const snapshot = await getDocs(query(collection(db, 'orders'), where('userId', '==', selectedCustomer.id), orderBy('createdAt', 'desc')));
       return snapshot.docs.map(d => ({ id: d.id, ...d.data() }));
     },
     enabled: !!selectedCustomer
@@ -43,21 +44,24 @@ const Customers = () => {
     return { background: bg, color };
   };
 
+  if (isError) return <div className="ops-page"><p role="alert">Customers could not load. <button className="btn btn-obsidian" onClick={() => refetch()}>Try again</button></p></div>;
   if (isLoading) return (
     <div className="d-flex align-items-center justify-content-center" style={{ height: '300px' }}>
-      <div className="spinner-border" style={{ color: '#D97706' }} />
+      <div className="spinner-border" role="status" aria-label="Loading customers" style={{ color: '#D97706' }} />
     </div>
   );
 
+  const visible = customers.filter(customer => [customer.name, customer.email].some(value => String(value || '').toLowerCase().includes(search.trim().toLowerCase())));
   return (
-    <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35 }} style={{ padding: '32px 36px' }}>
+    <div className="ops-page">
       <div style={{ marginBottom: '24px' }}>
         <h1 style={{ fontFamily: 'DM Sans, sans-serif', fontWeight: 700, fontSize: '1.6rem', color: '#111827', marginBottom: '4px' }}>Customers</h1>
-        <p style={{ color: '#6B7280', fontSize: '14px', margin: 0 }}>Directory of Chronix patrons and their lifecycle data.</p>
+        <p style={{ color: '#6B7280', fontSize: '14px', margin: 0 }}>Customer accounts and order history.</p>
       </div>
 
-      <div className="glass overflow-hidden">
-        <div className="table-responsive">
+      <label className="mb-3">Search customers<input type="search" className="form-control" value={search} onChange={event => setSearch(event.target.value)} /></label>
+      <div className="ops-panel">
+        <div className="ops-scroll" tabIndex={0} role="region" aria-label="Customer table">
           <table className="table table-chronix align-middle mb-0">
             <thead>
               <tr>
@@ -67,7 +71,7 @@ const Customers = () => {
               </tr>
             </thead>
             <tbody>
-              {customers.map(c => {
+              {visible.map(c => {
                 const { background, color } = getColor(c.name);
                 return (
                   <tr key={c.id}>
@@ -108,26 +112,13 @@ const Customers = () => {
         </div>
       </div>
 
-      {/* Customer Drawer */}
-      <AnimatePresence>
-        {selectedCustomer && (
-          <>
-            <motion.div
-              initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-              onClick={() => setSelectedCustomer(null)}
-              style={{ position: 'fixed', inset: 0, zIndex: 9998, background: 'rgba(17,24,39,0.2)' }}
-            />
-            <motion.div
-              initial={{ x: '100%' }} animate={{ x: 0 }} exit={{ x: '100%' }}
-              transition={{ type: 'spring', damping: 28, stiffness: 280 }}
-              className="order-drawer" style={{ zIndex: 9999 }}
-              onClick={e => e.stopPropagation()}
-            >
+      {selectedCustomer && (
+        <OperationsDialog drawer labelledBy="customer-heading" onClose={() => setSelectedCustomer(null)}>
               <div className="order-drawer-header d-flex align-items-center justify-content-between">
-                <h3 style={{ fontFamily: 'DM Sans, sans-serif', fontWeight: 700, fontSize: '1.1rem', color: '#111827', margin: 0 }}>
-                  Customer Profile
-                </h3>
-                <button onClick={() => setSelectedCustomer(null)} style={{ border: 'none', background: '#F3F4F6', color: '#6B7280', padding: '8px', borderRadius: '8px', cursor: 'pointer', display: 'flex', transition: 'background 0.15s' }} onMouseEnter={e => e.currentTarget.style.background = '#E5E7EB'} onMouseLeave={e => e.currentTarget.style.background = '#F3F4F6'}>
+                <h2 id="customer-heading" style={{ fontFamily: 'DM Sans, sans-serif', fontWeight: 700, fontSize: '1.1rem', color: '#111827', margin: 0 }}>
+                  Customer account
+                </h2>
+                <button aria-label="Close customer details" onClick={() => setSelectedCustomer(null)} style={{ border: 'none', background: '#F3F4F6', color: '#6B7280', padding: '8px', borderRadius: '8px', cursor: 'pointer', display: 'flex', transition: 'background 0.15s' }} onMouseEnter={e => e.currentTarget.style.background = '#E5E7EB'} onMouseLeave={e => e.currentTarget.style.background = '#F3F4F6'}>
                   <HiOutlineX size={18} />
                 </button>
               </div>
@@ -155,7 +146,7 @@ const Customers = () => {
                 <div className="row g-3 mb-5">
                   {[
                     { label: 'Total Orders', value: customerOrders.length },
-                    { label: 'Lifetime Value', value: `₹${customerOrders.reduce((s, o) => s + (o.totalPrice || 0), 0).toLocaleString('en-IN')}` }
+                    { label: 'Lifetime Value', value: `₹${customerOrders.reduce((sum, order) => sum + Number(order.totalAmount ?? order.totalPrice ?? 0), 0).toLocaleString('en-IN')}` }
                   ].map(({ label, value }) => (
                     <div className="col-6" key={label}>
                       <div style={{ background: '#F9FAFB', border: '1px solid #E5E7EB', borderRadius: '12px', padding: '20px 16px', textAlign: 'center' }}>
@@ -171,7 +162,7 @@ const Customers = () => {
                   <p style={{ fontSize: '11px', fontWeight: 700, color: '#9CA3AF', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: '12px' }}>
                     Order History
                   </p>
-                  {ordersLoading ? (
+                  {ordersError ? <p role="alert">Order history could not load. <button className="btn btn-obsidian" onClick={() => refreshOrders()}>Try again</button></p> : ordersLoading ? (
                     <p style={{ color: '#D1D5DB', fontSize: '13px', textAlign: 'center', padding: '24px 0' }}>Loading...</p>
                   ) : customerOrders.length === 0 ? (
                     <div style={{ textAlign: 'center', padding: '32px', background: '#F9FAFB', borderRadius: '12px', border: '1px solid #E5E7EB' }}>
@@ -183,7 +174,7 @@ const Customers = () => {
                         <div
                           key={o.id}
                           className="hover-lift"
-                          style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '14px 16px', background: '#F9FAFB', border: '1px solid #E5E7EB', borderRadius: '10px', transition: 'all 0.2s' }}
+                          style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '14px 16px', background: '#F9FAFB', border: '1px solid #E5E7EB', borderRadius: '10px', transition: 'background-color 120ms' }}
                         >
                           <div>
                             <p style={{ fontFamily: 'DM Mono, monospace', fontWeight: 700, fontSize: '12px', color: '#374151', margin: '0 0 3px', textTransform: 'uppercase' }}>
@@ -203,11 +194,9 @@ const Customers = () => {
                   )}
                 </div>
               </div>
-            </motion.div>
-          </>
-        )}
-      </AnimatePresence>
-    </motion.div>
+        </OperationsDialog>
+      )}
+    </div>
   );
 };
 

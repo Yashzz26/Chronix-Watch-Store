@@ -1,10 +1,11 @@
-import { useState, useEffect, useRef } from 'react';
+import OperationsDialog from '../components/OperationsDialog';
+import { createElement, useState, useEffect } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { collection, onSnapshot, query, orderBy } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { apiCall } from '../lib/apiHelper';
 import toast from 'react-hot-toast';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion as Motion, AnimatePresence } from 'framer-motion';
 import { 
   HiOutlineX, HiOutlineEye, HiOutlineSearch, HiOutlineTruck, 
   HiOutlineCheckCircle, HiOutlineTrash, HiOutlineDotsVertical,
@@ -34,11 +35,11 @@ const canTransition = (from, to) => {
 
 // --- Sub-components ---
 
-const AnalyticsCard = ({ label, value, icon: Icon, color }) => (
+const AnalyticsCard = ({ label, value, icon: StatusIcon, color }) => (
   <div style={{ background: 'white', padding: '24px', borderRadius: '18px', flex: 1, border: '1px solid #F1F5F9', boxShadow: '0 4px 12px rgba(0,0,0,0.02)' }}>
     <div className="d-flex justify-content-between align-items-start mb-3">
       <div style={{ background: `${color}15`, color: color, padding: '10px', borderRadius: '12px' }}>
-        <Icon size={22} />
+        {createElement(StatusIcon, { size: 22, 'aria-hidden': true })}
       </div>
     </div>
     <p style={{ fontSize: '12px', fontWeight: 700, color: '#9CA3AF', textTransform: 'uppercase', margin: 0, letterSpacing: '0.05em' }}>{label}</p>
@@ -50,13 +51,13 @@ const PriorityBadge = ({ type }) => {
   const cfg = type === 'VIP' 
     ? { label: 'VIP', bg: '#FFF7ED', tc: '#C2410C', bc: '#FFedd5', icon: HiOutlineStar }
     : { label: 'HIGH', bg: '#FEF2F2', tc: '#B91C1C', bc: '#FEE2E2', icon: HiOutlineClock };
-  const Icon = cfg.icon;
+  const StatusIcon = cfg.icon;
   return (
     <span style={{ 
       display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '2px 8px', 
       borderRadius: '6px', fontSize: '10px', fontWeight: 800, background: cfg.bg, color: cfg.tc, border: `1px solid ${cfg.bc}`
     }}>
-      <Icon size={10} /> {cfg.label}
+      {createElement(StatusIcon, { size: 10, 'aria-hidden': true })} {cfg.label}
     </span>
   );
 };
@@ -68,9 +69,10 @@ const Orders = () => {
   const [openDropdownId, setOpenDropdownId] = useState(null);
   const [selectedIds, setSelectedIds] = useState(new Set());
   
-  const dropdownRef = useRef(null);
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const queryClient = useQueryClient();
 
@@ -84,18 +86,18 @@ const Orders = () => {
     const unsubscribe = onSnapshot(q, (snapshot) => {
       setOrders(snapshot.docs.map(d => ({ id: d.id, ...d.data() })));
       setLoading(false);
-    });
+    }, () => { setLoadError(true); setLoading(false); });
     return () => unsubscribe();
-  }, []);
+  }, [attempt]);
 
   const statusMutation = useMutation({
     mutationFn: ({ id, status }) => apiCall('patch', `/api/orders/admin/${id}/status`, { status }),
     onSuccess: () => {
       queryClient.invalidateQueries(['admin-orders']);
-      toast.success('Status synchronized');
+      toast.success('Order status updated');
       setOpenDropdownId(null);
     },
-    onError: () => toast.error('Transition failed')
+    onError: () => toast.error('Order status could not be updated')
   });
 
   const bulkStatusMutation = useMutation({
@@ -107,7 +109,7 @@ const Orders = () => {
       toast.success(`Updated ${selectedIds.size} orders`);
       setSelectedIds(new Set());
     },
-    onError: () => toast.error('Bulk update partial failure')
+    onError: () => toast.error('Some orders could not be updated')
   });
 
   const filteredOrders = orders.filter(o => {
@@ -134,6 +136,7 @@ const Orders = () => {
     setSelectedIds(next);
   };
 
+  if (loadError) return <div className="ops-page"><p role="alert">Orders could not load.</p><button className="btn btn-obsidian" onClick={() => { setLoadError(false); setLoading(true); setAttempt(value => value + 1); }}>Try again</button></div>;
   if (loading) return (
     <div className="d-flex align-items-center justify-content-center" style={{ height: '100vh', background: '#F9FAFB' }}>
       <div className="d-flex flex-column align-items-center gap-3">
@@ -144,7 +147,7 @@ const Orders = () => {
   );
 
   return (
-    <div style={{ padding: '32px 40px', background: '#F9FAFB', minHeight: '100vh' }}>
+    <div className="ops-page" style={{ padding: 'clamp(16px, 4vw, 40px)', background: '#F9FAFB', minHeight: '100vh' }}>
       <style>{`
         /* SAAS CARDS REVOLUTION */
         .orders-container { display: flex; flex-direction: column; gap: 12px; }
@@ -154,7 +157,7 @@ const Orders = () => {
           grid-template-columns: 40px 140px 1fr 160px 180px 140px 130px;
           gap: 16px; align-items: center;
           background: #FFFFFF; padding: 18px 24px; border-radius: 16px;
-          border: 1px solid #F1F5F9; transition: all 0.2s ease;
+          border: 1px solid #F1F5F9; transition: background-color 0.2s ease;
           box-shadow: 0 2px 8px rgba(17, 24, 39, 0.02);
           position: relative;
         }
@@ -165,13 +168,13 @@ const Orders = () => {
         }
         .order-card-grid.active-dropdown { z-index: 99999 !important; border-color: #E2E8F0; }
 
-        .quick-actions { opacity: 0; transition: all 0.2s; visibility: hidden; }
+        .quick-actions { opacity: 1; visibility: visible; }
         .order-card-grid:hover .quick-actions { opacity: 1; visibility: visible; }
         
         .copy-trigger {
           all: unset; padding: 2px 8px; border-radius: 6px; background: #FDE68A; 
           color: #92400E; font-size: 10px; font-weight: 900; cursor: pointer;
-          opacity: 0; transition: all 0.2s; visibility: hidden;
+          opacity: 0; transition: background-color 0.2s; visibility: hidden;
         }
         .order-card-grid:hover .copy-trigger { opacity: 1; visibility: visible; }
         .copy-trigger:hover { background: #FCD34D; }
@@ -179,7 +182,7 @@ const Orders = () => {
         .view-btn {
           background: #F3F4F6; color: #4B5563; font-size: 13px; font-weight: 600;
           padding: 8px 16px; border-radius: 10px; border: none;
-          transition: all 0.2s;
+          transition: background-color 0.2s;
         }
         .view-btn:hover { background: #E5E7EB; color: #111827; }
 
@@ -187,7 +190,7 @@ const Orders = () => {
         .status-chip { 
           display: inline-flex; align-items: center; gap: 8px; padding: 8px 16px; 
           border-radius: 999px; font-size: 13px; font-weight: 700; 
-          border: 1.5px solid transparent; cursor: pointer; transition: all 0.2s;
+          border: 1.5px solid transparent; cursor: pointer; transition: background-color 0.2s;
           white-space: nowrap;
         }
         .status-chip .dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
@@ -206,7 +209,7 @@ const Orders = () => {
           display: flex !important; align-items: center !important; gap: 10px !important; width: 100% !important; 
           border: none !important; background: transparent !important; padding: 12px 14px !important; 
           border-radius: 12px !important; font-size: 14px !important; cursor: pointer !important; 
-          transition: all 0.2s !important; color: #374151 !important; font-weight: 600 !important;
+          transition: background-color 0.2s !important; color: #374151 !important; font-weight: 600 !important;
         }
         .menu-item:hover:not(:disabled) { background: #F9FAFB !important; color: #111827 !important; }
         .menu-item.active { background: #F3F4F6 !important; color: #111827 !important; }
@@ -215,14 +218,14 @@ const Orders = () => {
         
         .bulk-bar {
           position: fixed; bottom: 40px; left: 50%; transform: translateX(-50%);
-          background: rgba(17, 24, 39, 0.95); backdrop-filter: blur(12px); 
+          background: rgba(17, 24, 39, 0.95);
           color: white; padding: 14px 32px; border-radius: 20px;
           display: flex; align-items: center; gap: 32px; z-index: 999999;
           box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5); 
           border: 1px solid rgba(255,255,255,0.1);
         }
 
-        .tab-pill { padding: 8px 20px; border-radius: 12px; font-size: 13px; font-weight: 700; transition: all 0.2s; }
+        .tab-pill { padding: 8px 20px; border-radius: 12px; font-size: 13px; font-weight: 700; transition: background-color 0.2s; }
         .tab-pill.active { background: #111827 !important; color: #FFFFFF !important; box-shadow: 0 10px 20px rgba(0,0,0,0.1); }
 
         @media (max-width: 1200px) {
@@ -240,22 +243,22 @@ const Orders = () => {
       `}</style>
 
       {/* Hero Header */}
-      <div className="d-flex justify-content-between align-items-center mb-5">
+      <div className="ops-heading">
         <div>
           <div className="d-flex align-items-center gap-3 mb-2">
             <h1 style={{ fontFamily: 'DM Sans, sans-serif', fontWeight: 900, fontSize: '2.4rem', color: '#111827', margin: 0, letterSpacing: '-0.04em' }}>
-              Orders Overview
+              Orders
             </h1>
             <a href="/migration" style={{ fontSize: '11px', fontWeight: 900, color: '#D97706', textTransform: 'uppercase', letterSpacing: '0.05em', textDecoration: 'none', background: 'rgba(217, 119, 6, 0.1)', padding: '4px 12px', borderRadius: '8px' }}>Normalize IDs</a>
           </div>
           <p className="m-0" style={{ fontSize: '15px', color: '#6B7280', fontWeight: 600 }}>Manage and track customer orders</p>
         </div>
         
-        <div style={{ position: 'relative', width: '340px' }}>
+        <div style={{ position: 'relative', width: 'min(100%, 340px)' }}>
           <HiOutlineSearch className="position-absolute translate-middle-y" style={{ left: '20px', top: '50%', color: '#9CA3AF' }} />
           <input 
             type="text" 
-            placeholder="Search by ID or Name..." 
+            aria-label="Search orders by ID or name" placeholder="Search by ID or name"
             className="form-control"
             style={{ 
               paddingLeft: '52px', borderRadius: '16px', border: '1.5px solid #E2E8F0',
@@ -269,7 +272,7 @@ const Orders = () => {
 
       {/* Analytics Row */}
       <div className="analytics-grid">
-        <AnalyticsCard label="Active Orders" value={analytics.total} icon={HiOutlineTruck} color="#6366F1" />
+        <AnalyticsCard label="Total orders" value={analytics.total} icon={HiOutlineTruck} color="#6366F1" />
         <AnalyticsCard label="Pending Orders" value={analytics.pending} icon={HiOutlineClock} color="#F59E0B" />
         <AnalyticsCard label="Total Revenue" value={`₹${analytics.revenue.toLocaleString('en-IN')}`} icon={HiOutlineCurrencyRupee} color="#10B981" />
         <AnalyticsCard label="Avg Order Value" value={`₹${Math.round(analytics.avg).toLocaleString('en-IN')}`} icon={HiOutlineStar} color="#EC4899" />
@@ -305,11 +308,11 @@ const Orders = () => {
       {/* GRID REVOLUTION */}
       <div className="orders-container">
         {/* Header Row */}
-        <div className="order-card-grid" style={{ background: 'transparent', border: 'none', boxShadow: 'none', padding: '0 24px', height: '32px' }}>
+        <div className="order-card-grid" style={{ background: 'transparent', border: 'none', boxShadow: 'none', padding: '0 16px', minHeight: '32px' }}>
           <div className="ps-0" style={{ width: '40px' }}>
             <input 
               type="checkbox" 
-              checked={selectedIds.size === filteredOrders.length && filteredOrders.length > 0}
+              aria-label="Select all visible orders" checked={selectedIds.size === filteredOrders.length && filteredOrders.length > 0}
               onChange={(e) => {
                 if (e.target.checked) setSelectedIds(new Set(filteredOrders.map(o => o.id)));
                 else setSelectedIds(new Set());
@@ -331,7 +334,7 @@ const Orders = () => {
           const isHighPriority = o.status === 'pending' && (new Date() - new Date(o.createdAt)) > 172800000; // 48h
           
           return (
-            <motion.div 
+            <Motion.div
               layout
               key={o.id} 
               className={`order-card-grid ${openDropdownId === o.id ? 'active-dropdown' : ''}`}
@@ -341,7 +344,7 @@ const Orders = () => {
               <div onClick={e => e.stopPropagation()}>
                 <input 
                   type="checkbox" 
-                  checked={selectedIds.has(o.id)}
+                  aria-label={`Select order ${o.orderDisplayId || o.id}`} checked={selectedIds.has(o.id)}
                   onChange={() => toggleSelect(o.id)}
                   style={{ cursor: 'pointer' }}
                 />
@@ -405,7 +408,7 @@ const Orders = () => {
 
                 <AnimatePresence>
                   {openDropdownId === o.id && (
-                    <motion.div
+                    <Motion.div
                       initial={{ opacity: 0, y: 10 }}
                       animate={{ opacity: 1, y: 0 }}
                       exit={{ opacity: 0, y: 10 }}
@@ -420,7 +423,7 @@ const Orders = () => {
                             key={val}
                             disabled={disabled}
                             className={`menu-item ${isActive ? 'active' : ''}`}
-                            onClick={() => statusMutation.mutate({ id: o.id, status: val })}
+                            disabled={statusMutation.isPending} onClick={() => statusMutation.mutate({ id: o.id, status: val })}
                             style={{ opacity: disabled ? 0.3 : 1 }}
                           >
                             <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: cfg.tc }} />
@@ -428,7 +431,7 @@ const Orders = () => {
                           </button>
                         );
                       })}
-                    </motion.div>
+                    </Motion.div>
                   )}
                 </AnimatePresence>
               </div>
@@ -443,25 +446,25 @@ const Orders = () => {
               <div className="text-end pe-0">
                 <div className="quick-actions">
                   <button
-                    onClick={(e) => { e.stopPropagation(); setSelectedOrder(o); }}
+                    aria-label={`View order ${o.orderDisplayId || o.id}`} onClick={(e) => { e.stopPropagation(); setSelectedOrder(o); }}
                     className="view-btn"
                   >
-                    View Details
+                    Open order
                   </button>
                 </div>
               </div>
-            </motion.div>
+            </Motion.div>
           );
         })}
 
         {filteredOrders.length === 0 && (
-          <div style={{ padding: '120px 40px', textAlign: 'center', background: 'white', borderRadius: '24px', border: '2px dashed #E2E8F0' }}>
+          <div style={{ padding: '48px 16px', textAlign: 'center', background: 'white', borderRadius: '24px', border: '2px dashed #E2E8F0' }}>
             <div style={{ background: '#F8FAFC', width: '80px', height: '80px', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyCenter: 'center', margin: '0 auto 24px' }}>
               <HiOutlineTruck size={40} style={{ color: '#94A3B8' }} />
             </div>
-            <h3 style={{ fontWeight: 800, color: '#111827' }}>No matching manifests found.</h3>
-            <p style={{ color: '#64748B', maxWidth: '400px', margin: '12px auto' }}>We couldn't find any orders matching your current alignment. Try resetting your filters.</p>
-            <button onClick={() => { setSearchTerm(''); setActiveTab('all'); }} className="btn btn-dark mt-3" style={{ borderRadius: '12px', fontWeight: 700, padding: '12px 24px' }}>Reset Operations</button>
+            <h3 id="order-drawer-heading" style={{ fontWeight: 600, color: '#111827' }}>No matching orders</h3>
+            <p style={{ color: '#64748B', maxWidth: '400px', margin: '12px auto' }}>Try a different search or clear your filters.</p>
+            <button onClick={() => { setSearchTerm(''); setActiveTab('all'); }} className="btn btn-dark mt-3" style={{ borderRadius: '12px', fontWeight: 700, padding: '12px 24px' }}>Clear filters</button>
           </div>
         )}
       </div>
@@ -469,7 +472,7 @@ const Orders = () => {
       {/* Floating Bulk Actions Bar (UPGRADED) */}
       <AnimatePresence>
         {selectedIds.size > 0 && (
-          <motion.div 
+          <Motion.div
             initial={{ y: 100, x: '-50%', opacity: 0 }}
             animate={{ y: 0, x: '-50%', opacity: 1 }}
             exit={{ y: 100, x: '-50%', opacity: 0 }}
@@ -479,21 +482,21 @@ const Orders = () => {
               <span style={{ fontSize: '14px', fontWeight: 900, background: '#D97706', color: 'white', padding: '4px 12px', borderRadius: '10px', marginRight: '16px', boxShadow: '0 4px 12px rgba(217, 119, 6, 0.4)' }}>
                 {selectedIds.size}
               </span>
-              <span style={{ fontSize: '15px', fontWeight: 700, letterSpacing: '-0.01em' }}>Manifests Selected</span>
+              <span style={{ fontSize: '15px', fontWeight: 700, letterSpacing: '-0.01em' }}>orders selected</span>
             </div>
             
             <div className="d-flex align-items-center gap-3">
                <button 
-                 onClick={() => bulkStatusMutation.mutate('shipped')}
+                 disabled={bulkStatusMutation.isPending} onClick={() => bulkStatusMutation.mutate('shipped')}
                  className="btn btn-sm text-white d-flex align-items-center gap-2" 
-                 style={{ fontSize: '13px', fontWeight: 800, background: 'rgba(255,255,255,0.08)', padding: '10px 20px', borderRadius: '12px', transition: '0.2s' }}
+                 style={{ fontSize: '13px', fontWeight: 800, background: 'rgba(255,255,255,0.08)', padding: '10px 20px', borderRadius: '12px', transition: 'background-color 120ms' }}
                  onMouseOver={(e) => e.target.style.background = 'rgba(255,255,255,0.15)'}
                  onMouseOut={(e) => e.target.style.background = 'rgba(255,255,255,0.08)'}
                >
                  <HiOutlineTruck size={18} /> Mark Shipped
                </button>
                <button 
-                 onClick={() => bulkStatusMutation.mutate('delivered')}
+                 disabled={bulkStatusMutation.isPending} onClick={() => bulkStatusMutation.mutate('delivered')}
                  className="btn btn-sm text-white d-flex align-items-center gap-2"
                  style={{ fontSize: '13px', fontWeight: 800, background: 'rgba(255,255,255,0.08)', padding: '10px 20px', borderRadius: '12px' }}
                  onMouseOver={(e) => e.target.style.background = 'rgba(255,255,255,0.15)'}
@@ -509,40 +512,20 @@ const Orders = () => {
                  Deselect
                </button>
             </div>
-          </motion.div>
+          </Motion.div>
         )}
       </AnimatePresence>
 
-      {/* Slide-In Drawer Details */}
-      <AnimatePresence>
-        {selectedOrder && (
-          <>
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              onClick={() => setSelectedOrder(null)}
-              style={{ position: 'fixed', inset: 0, zIndex: 9998, background: 'rgba(17, 24, 39, 0.4)', backdropFilter: 'blur(4px)' }}
-            />
-            <motion.div
-              initial={{ x: '100%' }}
-              animate={{ x: 0 }}
-              exit={{ x: '100%' }}
-              transition={{ type: 'spring', damping: 30, stiffness: 300 }}
-              style={{
-                position: 'fixed', right: 0, top: 0, bottom: 0, width: '480px',
-                background: '#FFFFFF', zIndex: 9999, padding: '40px',
-                boxShadow: '-20px 0 60px rgba(0,0,0,0.1)'
-              }}
-            >
+      {selectedOrder && (
+        <OperationsDialog drawer labelledBy="order-drawer-heading" onClose={() => setSelectedOrder(null)}>
                <div className="d-flex align-items-center justify-content-between mb-5">
                   <div>
-                    <h3 style={{ fontWeight: 800, color: '#111827', margin: 0, fontSize: '1.4rem' }}>Document Registry</h3>
+                    <h3 id="order-drawer-heading" style={{ fontWeight: 600, color: '#111827', margin: 0, fontSize: '1.4rem' }}>Order details</h3>
                     <p style={{ fontFamily: 'DM Mono, monospace', color: '#D97706', fontSize: '12px', fontWeight: 700, marginTop: '4px' }}>
-                      REFID: {selectedOrder.id.toUpperCase()}
+                      Reference: {selectedOrder.id.toUpperCase()}
                     </p>
                   </div>
-                  <button onClick={() => setSelectedOrder(null)} style={{ border: 'none', background: '#F3F4F6', color: '#6B7280', padding: '10px', borderRadius: '12px' }}>
+                  <button aria-label="Close order details" onClick={() => setSelectedOrder(null)} style={{ border: 'none', background: '#F3F4F6', color: '#6B7280', padding: '10px', borderRadius: '12px' }}>
                     <HiOutlineX size={20} />
                   </button>
                </div>
@@ -620,24 +603,22 @@ const Orders = () => {
                     <p style={{ fontSize: '11px', fontWeight: 900, color: '#94A3B8', textTransform: 'uppercase', letterSpacing: '0.1em', marginBottom: '16px' }}>Purchased Items</p>
                     <div className="d-flex flex-column gap-3">
                       {selectedOrder.items?.map((item, idx) => (
-                        <div key={idx} className="d-flex align-items-center gap-4 p-3" style={{ background: 'white', border: '1.5px solid #F1F5F9', borderRadius: '16px', transition: '0.2s' }}>
+                        <div key={idx} className="d-flex align-items-center gap-4 p-3" style={{ background: 'white', border: '1.5px solid #F1F5F9', borderRadius: '16px', transition: 'background-color 120ms' }}>
                           <div style={{ position: 'relative' }}>
                             <img src={item.imageGallery?.[0] || item.image} style={{ width: 70, height: 70, objectFit: 'contain', borderRadius: '12px', background: '#F8FAFC', padding: '8px' }} alt="" />
                             <span style={{ position: 'absolute', top: '-6px', right: '-6px', background: '#111827', color: 'white', fontSize: '10px', fontWeight: 900, width: '20px', height: '20px', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{item.qty}</span>
                           </div>
                           <div style={{ flex: 1 }}>
                             <p style={{ fontSize: '15px', fontWeight: 800, color: '#111827', margin: 0, letterSpacing: '-0.01em' }}>{item.name}</p>
-                            <p style={{ fontSize: '12px', color: '#64748B', fontWeight: 700, marginTop: '4px' }}>SKU: CHX-00{idx+1} • ₹{(item.dealPrice || item.price)?.toLocaleString('en-IN')}</p>
+                            <p style={{ fontSize: '12px', color: '#64748B', fontWeight: 700, marginTop: '4px' }}>{(item.variants?.sku || item.sku) && `SKU: ${item.variants?.sku || item.sku} · `} ₹{(item.dealPrice || item.price)?.toLocaleString('en-IN')}</p>
                           </div>
                         </div>
                       ))}
                     </div>
                   </div>
                </div>
-            </motion.div>
-          </>
-        )}
-      </AnimatePresence>
+        </OperationsDialog>
+      )}
     </div>
   );
 };

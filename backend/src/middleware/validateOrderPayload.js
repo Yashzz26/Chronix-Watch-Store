@@ -32,6 +32,8 @@ module.exports = function validateOrderPayload(req, res, next) {
     const items = Array.isArray(body.items) ? body.items : [];
     if (!items.length) {
       errors.push('At least one cart item is required.');
+    } else if (items.length > 100) {
+      errors.push('An order can contain up to 100 lines.');
     }
 
     // totalAmount is now OPTIONAL — server recalculates from Firestore prices.
@@ -40,7 +42,7 @@ module.exports = function validateOrderPayload(req, res, next) {
     const totalAmount = Number.isFinite(parsedTotal) && parsedTotal > 0 ? parsedTotal : 0;
 
     const rawPaymentMethod = (body.paymentMethod || '').toString().trim().toLowerCase();
-    const paymentMethod = allowedPaymentAliases[rawPaymentMethod] || null;
+    const paymentMethod = Object.hasOwn(allowedPaymentAliases, rawPaymentMethod) ? allowedPaymentAliases[rawPaymentMethod] : null;
     if (!paymentMethod) {
       errors.push('Unsupported payment method.');
     }
@@ -56,10 +58,10 @@ module.exports = function validateOrderPayload(req, res, next) {
         productId: item?.productId || item?.id,
         qty: Number(item?.qty ?? item?.quantity ?? 0)
       }))
-      .filter(item => !item.productId || item.qty <= 0);
+      .filter(item => !item.productId || !Number.isSafeInteger(item.qty) || item.qty <= 0);
 
     if (invalidItems.length) {
-      errors.push('Every item must include productId/id and qty > 0.');
+      errors.push('Every item must include productId/id and a positive whole-number quantity.');
     }
 
     if (errors.length) {

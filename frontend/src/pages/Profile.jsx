@@ -1,6 +1,9 @@
-﻿import { useState, useRef, useEffect } from 'react';
+import { sendPasswordResetEmail, EmailAuthProvider } from 'firebase/auth';
+import { formatRupees } from '../utils/formatRupees';
+import { readStoredAmounts } from '../utils/orderAmounts';
+import { useState, useRef, useEffect } from 'react';
 import { useSearchParams, useNavigate } from 'react-router-dom';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion as Motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import {
   HiOutlineUser,
   HiOutlineEnvelope,
@@ -13,8 +16,7 @@ import {
   HiOutlineClock,
   HiOutlineCheckCircle,
   HiOutlineTruck,
-  HiOutlineXCircle,
-  HiOutlineShieldCheck
+  HiOutlineXCircle
 } from 'react-icons/hi2';
 import { auth } from '../lib/firebase';
 import useAuthStore from '../store/authStore';
@@ -35,9 +37,11 @@ export default function Profile() {
   const { items: wishlistItems, removeFromWishlist } = useWishlistStore();
   const { addItem } = useCartStore();
   const [searchParams, setSearchParams] = useSearchParams();
-  const navigate = useNavigate();
   const queryTab = searchParams.get('tab');
-  const [activeTab, setActiveTab] = useState(queryTab || 'details');
+  const activeTab = menuItems.some(item => item.id === queryTab) ? queryTab : 'details';
+  const reduceMotion = useReducedMotion();
+  const [reset, setReset] = useState(null);
+  const [resetPending, setResetPending] = useState(false);
   const [saving, setSaving] = useState(false);
   const [form, setForm] = useState({
     firstName: profile?.name?.split(' ')[0] || '',
@@ -54,16 +58,13 @@ export default function Profile() {
   const [locating, setLocating] = useState(false);
 
   const getMemberYear = () => {
-    if (!profile?.createdAt) return new Date().getFullYear();
+    if (!profile?.createdAt) return '—';
     if (profile.createdAt?.seconds) {
       return new Date(profile.createdAt.seconds * 1000).getFullYear();
     }
     return new Date(profile.createdAt).getFullYear();
   };
 
-  useEffect(() => {
-    setActiveTab(queryTab || 'details');
-  }, [queryTab]);
 
   const handlePhoto = (e) => {
     const file = e.target.files[0];
@@ -88,7 +89,7 @@ export default function Profile() {
       const { photo, firstName, lastName, ...rest } = form;
       await updateProfile({ ...rest, name: `${firstName} ${lastName}`.trim(), photo });
       toast.success('Profile saved');
-    } catch (err) {
+    } catch {
       toast.error('Could not save profile');
     } finally {
       setSaving(false);
@@ -100,7 +101,7 @@ export default function Profile() {
       toast.error('Location unavailable on this device');
       return;
     }
-    const toastId = toast.loading('Detecting locationÂ…');
+    const toastId = toast.loading('Detecting location…');
     setLocating(true);
     navigator.geolocation.getCurrentPosition(async ({ coords }) => {
       try {
@@ -130,7 +131,7 @@ export default function Profile() {
     });
   };
 
-  const MyDetails = () => {
+  const renderDetails = () => {
     const stats = [
       { label: 'Phone on file', value: form.phone || 'Add number' },
       { label: 'City', value: form.city || 'Not set' },
@@ -138,7 +139,7 @@ export default function Profile() {
     ];
 
     return (
-      <motion.section className="profile-card profile-card--details" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }}>
+      <Motion.section className="profile-card profile-card--details" initial={reduceMotion ? false : { opacity: 0, x: 8 }} animate={{ opacity: 1, x: 0 }}>
         <div className="profile-card__header">
           <div>
             <p className="profile-eyebrow">Account</p>
@@ -186,155 +187,73 @@ export default function Profile() {
                 ))}
               </div>
               <button type="button" className="btn-chronix-outline x-small mt-3 w-100" onClick={fillAddressFromGeo} disabled={locating}>
-                {locating ? 'LocatingÂ…' : 'Use current location'}
+                {locating ? 'Locating…' : 'Use current location'}
               </button>
             </aside>
 
           <form className="profile-form" onSubmit={handleSave}>
             <div className="profile-form__field">
-              <label>First name</label>
-              <input type="text" value={form.firstName} onChange={(e) => setForm({ ...form, firstName: e.target.value })} placeholder="Jane" />
+              <label htmlFor="profile-firstName">First name</label>
+              <input type="text" id="profile-firstName" value={form.firstName} onChange={(e) => setForm({ ...form, firstName: e.target.value })} placeholder="Jane" />
             </div>
             <div className="profile-form__field">
-              <label>Last name</label>
-              <input type="text" value={form.lastName} onChange={(e) => setForm({ ...form, lastName: e.target.value })} placeholder="Doe" />
+              <label htmlFor="profile-lastName">Last name</label>
+              <input type="text" id="profile-lastName" value={form.lastName} onChange={(e) => setForm({ ...form, lastName: e.target.value })} placeholder="Doe" />
             </div>
             <div className="profile-form__field">
-              <label>Mobile</label>
+              <label htmlFor="profile-phone">Mobile</label>
               <div className="position-relative">
                 <HiOutlineDevicePhoneMobile className="position-absolute top-50 start-0 translate-middle-y ms-3 text-t3" />
                 <input
                   type="text"
                   className="ps-5"
-                  value={form.phone}
+                  id="profile-phone" value={form.phone}
                   onChange={(e) => setForm({ ...form, phone: e.target.value })}
                   placeholder="+91 00000 00000"
                 />
               </div>
             </div>
             <div className="profile-form__field">
-              <label>Email</label>
+              <label htmlFor="profile-email">Email</label>
               <div className="position-relative">
                 <HiOutlineEnvelope className="position-absolute top-50 start-0 translate-middle-y ms-3 text-t3" />
-                <input type="email" className="ps-5" value={form.email} disabled />
+                <input type="email" className="ps-5" id="profile-email" value={form.email} disabled />
               </div>
             </div>
             <div className="profile-form__field" style={{ gridColumn: '1 / -1' }}>
-              <label>Address</label>
+              <label htmlFor="profile-address">Address</label>
               <div className="position-relative">
                 <HiOutlineMapPin className="position-absolute top-50 start-0 translate-middle-y ms-3 text-t3" />
                 <input
                   type="text"
                   className="ps-5"
-                  value={form.address}
+                  id="profile-address" value={form.address}
                   onChange={(e) => setForm({ ...form, address: e.target.value })}
                   placeholder="Apartment, city, country"
                 />
               </div>
             </div>
             <div className="profile-form__field">
-              <label>City</label>
-              <input type="text" value={form.city} onChange={(e) => setForm({ ...form, city: e.target.value })} placeholder="City" />
+              <label htmlFor="profile-city">City</label>
+              <input type="text" id="profile-city" value={form.city} onChange={(e) => setForm({ ...form, city: e.target.value })} placeholder="City" />
             </div>
             <div className="profile-form__field">
-              <label>Postal code</label>
-              <input type="text" value={form.postal} onChange={(e) => setForm({ ...form, postal: e.target.value })} placeholder="PIN / ZIP" />
+              <label htmlFor="profile-postal">Postal code</label>
+              <input type="text" id="profile-postal" value={form.postal} onChange={(e) => setForm({ ...form, postal: e.target.value })} placeholder="PIN / ZIP" />
             </div>
             <div style={{ gridColumn: '1 / -1' }}>
               <button type="submit" disabled={saving} className="btn-chronix btn-gold">
-                {saving ? 'SavingÂ…' : 'Save changes'}
+                {saving ? 'Saving…' : 'Save changes'}
               </button>
             </div>
           </form>
         </div>
-      </motion.section>
+      </Motion.section>
     );
   };
 
-  const MyOrders = () => {
-    const [orders, setOrders] = useState([]);
-    const [loading, setLoading] = useState(true);
-
-    useEffect(() => {
-      const fetchOrders = async () => {
-        if (!auth.currentUser) return;
-        try {
-          const token = await auth.currentUser.getIdToken();
-          const response = await fetch(`${import.meta.env.VITE_BACKEND_URL}/api/orders/my`, {
-            headers: { Authorization: `Bearer ${token}` }
-          });
-          const data = await response.json();
-          if (response.ok) setOrders(data.orders || []);
-        } catch (e) {
-          console.error('Dashboard order fetch error:', e);
-        } finally {
-          setLoading(false);
-        }
-      };
-      fetchOrders();
-    }, []);
-
-    const StatusBadge = ({ status }) => {
-      const configs = {
-        pending: { color: '#B45309', icon: <HiOutlineClock /> },
-        paid: { color: '#059669', icon: <HiOutlineCheckCircle /> },
-        shipped: { color: '#2563EB', icon: <HiOutlineTruck /> },
-        delivered: { color: '#0f8c5a', icon: <HiOutlineCheckCircle /> },
-        cancelled: { color: '#DC2626', icon: <HiOutlineXCircle /> }
-      };
-      const config = configs[status] || configs.pending;
-      return (
-        <span className="profile-chip" style={{ borderColor: config.color, color: config.color }}>
-          {config.icon} {status}
-        </span>
-      );
-    };
-
-    return (
-      <motion.section className="profile-card" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }}>
-        <div className="profile-card__header">
-          <div>
-            <p className="profile-eyebrow">Orders</p>
-            <h2 className="h3 m-0">Recent purchases</h2>
-          </div>
-          <span className="text-t3">{orders.length} orders</span>
-        </div>
-
-        {loading ? (
-          <div className="text-center py-4">
-            <div className="spinner-border text-gold" />
-          </div>
-        ) : orders.length === 0 ? (
-          <div className="profile-empty">You have not placed an order yet.</div>
-        ) : (
-          <div className="profile-orders">
-            {orders.map((order) => (
-              <div key={order.id} className="profile-orders__item">
-                <img src={order.items[0]?.imageGallery?.[0]} alt={order.items[0]?.name} />
-                <div className="flex-grow-1">
-                  <h4 className="h6 m-0">{order.items[0]?.name}</h4>
-                  <small className="text-t3">#{order.id.slice(-8)}</small>
-                </div>
-                <div>
-                  <StatusBadge status={order.status} />
-                  <p className="text-t3 small m-0 mt-1">{new Date(order.createdAt).toLocaleDateString()}</p>
-                </div>
-                <div className="ms-auto text-end">
-                  <p className="fw-bold m-0">â‚¹{order.totalPrice.toLocaleString('en-IN')}</p>
-                  <button className="btn-chronix-outline x-small mt-2" onClick={() => navigate(`/invoice/${order.id}`)}>
-                    Download invoice
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </motion.section>
-    );
-  };
-
-  const MyCuration = () => (
-    <motion.section className="profile-card" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }}>
+  const renderCuration = () => (
+    <Motion.section className="profile-card" initial={reduceMotion ? false : { opacity: 0, x: 8 }} animate={{ opacity: 1, x: 0 }}>
       <div className="profile-card__header">
         <div>
           <p className="profile-eyebrow">Wishlist</p>
@@ -352,7 +271,7 @@ export default function Profile() {
               <img src={item.imageGallery?.[0]} alt={item.name} />
               <div className="flex-grow-1">
                 <h4 className="h6 m-0">{item.name}</h4>
-                <p className="m-0 fw-bold">â‚¹{item.price.toLocaleString('en-IN')}</p>
+                <p className="m-0 fw-bold">{formatRupees(item.price)}</p>
                 <div className="d-flex gap-2 mt-2">
                   <button
                     className="btn-chronix-outline x-small"
@@ -373,23 +292,35 @@ export default function Profile() {
           ))}
         </div>
       )}
-    </motion.section>
+    </Motion.section>
   );
 
-  const SecuritySettings = () => (
-    <motion.section className="profile-card profile-security" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }}>
-      <div className="profile-card__header" style={{ justifyContent: 'center' }}>
-        <div>
-          <p className="profile-eyebrow">Security</p>
-          <h2 className="h3 m-0">Two-factor protection</h2>
-        </div>
-      </div>
-      <HiOutlineShieldCheck size={64} className="text-gold mb-3" />
-      <p className="text-t3">Your profile uses secure sign-in. Request a reset if you suspect suspicious activity.</p>
-      <button className="btn-chronix-outline mt-3" onClick={() => toast.success('Security check sent')}>
-        Request reset link
-      </button>
-    </motion.section>
+  const passwordAccount = auth.currentUser?.providerData.some(provider => provider.providerId === EmailAuthProvider.PROVIDER_ID);
+  const resetPassword = async () => {
+    const account = auth.currentUser;
+    if (!passwordAccount || !account?.email || resetPending) return;
+    setResetPending(true);
+    setReset(null);
+    try {
+      await sendPasswordResetEmail(auth, account.email);
+      setReset({ message: 'Password reset email requested. Check your inbox.' });
+    } catch {
+      setReset({ error: true, message: 'The reset email could not be requested. Try again later.' });
+    } finally {
+      setResetPending(false);
+    }
+  };
+  const renderSecurity = () => (
+    <section className="profile-card profile-security" key="security">
+      <h2 className="h3 mb-3">Account security</h2>
+      {passwordAccount ? <>
+        <p className="text-t3">Request a password reset email for this account.</p>
+        <button className="btn-chronix-outline mt-3" disabled={resetPending} onClick={resetPassword}>
+          {resetPending ? 'Requesting email…' : 'Send password reset email'}
+        </button>
+        {reset && <p className="mt-3" role={reset.error ? 'alert' : 'status'}>{reset.message}</p>}
+      </> : <p className="text-t3">Manage your password with your sign-in provider. If you sign in with Google, use your Google Account.</p>}
+    </section>
   );
 
   return (
@@ -399,10 +330,9 @@ export default function Profile() {
           <aside className="profile-nav">
             {menuItems.map((item) => (
               <button
-                key={item.id}
+                key={item.id} aria-current={activeTab === item.id ? 'page' : undefined}
                 className={`profile-nav__button ${activeTab === item.id ? 'profile-nav__button--active' : ''}`}
                 onClick={() => {
-                  setActiveTab(item.id);
                   setSearchParams({ tab: item.id });
                 }}
               >
@@ -417,10 +347,10 @@ export default function Profile() {
 
           <div>
             <AnimatePresence>
-              {activeTab === 'details' && <MyDetails key="details" />}
-              {activeTab === 'orders' && <MyOrders key="orders" />}
-              {activeTab === 'curation' && <MyCuration key="curation" />}
-              {activeTab === 'security' && <SecuritySettings key="security" />}
+              {activeTab === 'details' && renderDetails()}
+              {activeTab === 'orders' && <RecentOrders key="orders" />}
+              {activeTab === 'curation' && renderCuration()}
+              {activeTab === 'security' && renderSecurity()}
             </AnimatePresence>
           </div>
         </div>
@@ -428,3 +358,91 @@ export default function Profile() {
     </div>
   );
 }
+
+function RecentOrders() {
+    const navigate = useNavigate();
+    const [orders, setOrders] = useState([]);
+    const [loading, setLoading] = useState(true);
+    const [failed, setFailed] = useState(false);
+    const [attempt, setAttempt] = useState(0);
+
+    useEffect(() => {
+      const fetchOrders = async () => {
+        if (!auth.currentUser) return;
+        try {
+          const token = await auth.currentUser.getIdToken();
+          const response = await fetch(`${import.meta.env.VITE_BACKEND_URL}/api/orders/my`, {
+            headers: { Authorization: `Bearer ${token}` }
+          });
+          const data = await response.json();
+          if (!response.ok) throw new Error();
+          setOrders(data.orders || []);
+        } catch {
+          setFailed(true);
+        } finally {
+          setLoading(false);
+        }
+      };
+      fetchOrders();
+    }, [attempt]);
+
+    const StatusBadge = ({ status }) => {
+      const configs = {
+        pending: { color: '#B45309', icon: <HiOutlineClock /> },
+        paid: { color: '#059669', icon: <HiOutlineCheckCircle /> },
+        shipped: { color: '#2563EB', icon: <HiOutlineTruck /> },
+        delivered: { color: '#0f8c5a', icon: <HiOutlineCheckCircle /> },
+        cancelled: { color: '#DC2626', icon: <HiOutlineXCircle /> }
+      };
+      const config = configs[status] || configs.pending;
+      return (
+        <span className="profile-chip" style={{ borderColor: config.color, color: config.color }}>
+          {config.icon} {status}
+        </span>
+      );
+    };
+
+    return (
+      <Motion.section className="profile-card" >
+        <div className="profile-card__header">
+          <div>
+            <p className="profile-eyebrow">Orders</p>
+            <h2 className="h3 m-0">Recent purchases</h2>
+          </div>
+          <span className="text-t3">{orders.length} orders</span>
+        </div>
+
+        {loading ? (
+          <div className="text-center py-4">
+            <div className="spinner-border text-gold" />
+          </div>
+        ) : failed ? (
+          <p role="alert">Orders could not load. <button type="button" className="ledger-button" onClick={() => { setLoading(true); setFailed(false); setAttempt(value => value + 1); }}>Try again</button></p>
+        ) : orders.length === 0 ? (
+          <div className="profile-empty">You have not placed an order yet.</div>
+        ) : (
+          <div className="profile-orders">
+            {orders.map((order) => (
+              <div key={order.id} className="profile-orders__item">
+                <img src={order.items?.[0]?.imageGallery?.[0] || order.items?.[0]?.image} alt={order.items?.[0]?.name} />
+                <div className="flex-grow-1">
+                  <h4 className="h6 m-0">{order.items?.[0]?.name}</h4>
+                  <small className="text-t3">#{order.orderDisplayId || order.id.slice(-8)}</small>
+                </div>
+                <div>
+                  <StatusBadge status={order.status} />
+                  <p className="text-t3 small m-0 mt-1">{new Date(order.createdAt).toLocaleDateString()}</p>
+                </div>
+                <div className="ms-auto text-end">
+                  <p className="fw-bold m-0">{formatRupees(readStoredAmounts(order).total)}</p>
+                  <button className="btn-chronix-outline x-small mt-2" onClick={() => navigate(`/invoice/${order.id}`)}>
+                    View invoice
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </Motion.section>
+    );
+  }

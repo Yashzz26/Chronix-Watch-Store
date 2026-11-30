@@ -1,13 +1,15 @@
 const express = require('express');
 const router = express.Router();
-const crypto = require('crypto');
+const { createHash } = require('node:crypto');
+const { PaymentError, verifyPaymentSignature, checkoutFingerprint, fetchCapturedPayment, storedOrderId, validateReplay } = require('../services/paymentVerification');
 const razorpay = require('../config/razorpay');
 const { db, admin } = require('../config/firebase');
 const { verifyToken, verifyAdmin, requireEmailVerified } = require('../middleware/verifyToken');
+const { evaluateCoupon } = require('../services/couponPricing');
 const validateOrderPayload = require('../middleware/validateOrderPayload');
 
 // ─── Constants ──────────────────────────────────────────────────────────────────
-const GST_RATE = 0.18; // 18% GST — must stay in sync with frontend
+const { resolveServerPrice, computeSubtotal, computeServerTotals } = require('../services/orderPricing');
 const PRICE_MISMATCH_TOLERANCE = 0; // Strict matching required
 
 /**
@@ -141,113 +143,13 @@ const logOrderEvent = (message, meta = {}) => {
   console.info(`[Order] ${message}`, meta);
 };
 
-const verifyRazorpayPayment = async (details = {}, expectedTotal, userId) => {
-  const { razorpay_order_id, razorpay_payment_id, razorpay_signature } = details;
-  if (!razorpay_order_id || !razorpay_payment_id || !razorpay_signature) {
-    throw new OrderError('Incomplete Razorpay payment details.', 400);
-  }
-
-  const body = `${razorpay_order_id}|${razorpay_payment_id}`;
-  const expectedSignature = crypto
-    .createHmac('sha256', process.env.RAZORPAY_KEY_SECRET)
-    .update(body)
-    .digest('hex');
-
-  const expectedBuffer = Buffer.from(expectedSignature, 'hex');
-  const receivedBuffer = Buffer.from(String(razorpay_signature), 'hex');
-  if (
-    expectedBuffer.length !== receivedBuffer.length ||
-    !crypto.timingSafeEqual(expectedBuffer, receivedBuffer)
-  ) {
-    throw new OrderError('Payment verification failed.', 400);
-  }
-
-  const razorpayOrder = await razorpay.orders.fetch(razorpay_order_id);
-  const expectedAmount = Math.round(Number(expectedTotal) * 100);
-  const actualAmount = Number(razorpayOrder.amount);
-  const notes = razorpayOrder.notes || {};
-  const serverVerified = notes.serverVerified === true || notes.serverVerified === 'true';
-
-  if (actualAmount !== expectedAmount) {
-    throw new OrderError('Payment amount does not match order total.', 400, {
-      expectedAmount,
-      actualAmount
-    });
-  }
-
-  if (String(notes.userId || '') !== String(userId) || !serverVerified || notes.legacy) {
-    throw new OrderError('Payment order was not created by the secure checkout flow.', 400);
-  }
-
-  return {
-    orderId: razorpay_order_id,
-    paymentId: razorpay_payment_id,
-    amount: actualAmount,
-    currency: razorpayOrder.currency,
-    status: razorpayOrder.status
-  };
-
-  const verifyRazorpaySignatureOnly = async (details = {}, userId) => {
-    const { razorpay_order_id, razorpay_payment_id, razorpay_signature } = details;
-    if (!razorpay_order_id || !razorpay_payment_id || !razorpay_signature) {
-      throw new OrderError('Missing Razorpay payment fields.', 400);
-    }
-
-    const body = `${razorpay_order_id}|${razorpay_payment_id}`;
-    const expectedSignature = crypto
-      .createHmac('sha256', process.env.RAZORPAY_KEY_SECRET)
-      .update(body)
-      .digest('hex');
-    const expectedBuffer = Buffer.from(expectedSignature, 'hex');
-    const receivedBuffer = Buffer.from(String(razorpay_signature), 'hex');
-
-    if (
-      expectedBuffer.length !== receivedBuffer.length ||
-      !crypto.timingSafeEqual(expectedBuffer, receivedBuffer)
-    ) {
-      throw new OrderError('Payment signature verification failed.', 400);
-    }
-
-    const razorpayOrder = await razorpay.orders.fetch(razorpay_order_id);
-    const notes = razorpayOrder.notes || {};
-    if (String(notes.userId || '') !== String(userId) || notes.serverVerified !== true && notes.serverVerified !== 'true') {
-      throw new OrderError('Payment order does not belong to this checkout session.', 400);
-    }
-
-    return {
-      orderId: razorpay_order_id,
-      paymentId: razorpay_payment_id,
-      amount: Number(razorpayOrder.amount),
-      currency: razorpayOrder.currency,
-      status: razorpayOrder.status,
-    };
-  };
-};
-
-// ─── Helper: resolve the REAL server-side price for a single order item ─────
-const resolveServerPrice = (productData, variantMatch) => {
-  // Variant price takes priority when a variant was matched
-  if (variantMatch && variantMatch.variant) {
-    const variantPrice = Number(variantMatch.variant.price);
-    if (Number.isFinite(variantPrice) && variantPrice > 0) return variantPrice;
-  }
-  // Fallback to the product-level price
-  const basePrice = Number(productData.price);
-  if (Number.isFinite(basePrice) && basePrice > 0) return basePrice;
-  return null; // signals "no valid price in DB"
-};
-
-// ─── Helper: re-validate a coupon code server-side inside a transaction ──────
 const resolveServerCoupon = async (transaction, couponCode, subtotal) => {
   if (!couponCode || typeof couponCode !== 'string') return null;
   const normalizedCode = couponCode.trim().toUpperCase();
   if (!normalizedCode) return null;
 
-  const couponSnap = await db
-    .collection('coupons')
-    .where('code', '==', normalizedCode)
-    .limit(1)
-    .get();
+  const query = db.collection('coupons').where('code', '==', normalizedCode).limit(1);
+  const couponSnap = await (transaction ? transaction.get(query) : query.get());
 
   if (couponSnap.empty) {
     logOrderEvent('Coupon not found during order', { couponCode: normalizedCode });
@@ -257,38 +159,12 @@ const resolveServerCoupon = async (transaction, couponCode, subtotal) => {
   const couponDoc = couponSnap.docs[0];
   const coupon = couponDoc.data();
 
-  if (!coupon.isActive) return null;
-
-  // Check expiry
-  const expirySource = coupon.expiresAt || coupon.expiryDate || coupon.validTill || coupon.validUntil;
-  if (expirySource) {
-    const expiry = typeof expirySource.toDate === 'function' ? expirySource.toDate() : new Date(expirySource);
-    // Standardize to end of day UTC to prevent timezone issues
-    expiry.setUTCHours(23, 59, 59, 999);
-    if (!Number.isNaN(expiry.getTime()) && expiry.getTime() < Date.now()) return null;
-  }
-
-  // Check minimum spend
-  const minimumSpend = Number(coupon.minimumSpend || 0);
-  if (subtotal < minimumSpend) return null;
-
-  // Compute discount
-  const discountValue = Number(coupon.discountValue ?? coupon.discount ?? coupon.value ?? 0);
-  if (discountValue <= 0) return null;
-
-  const discountTypeRaw = (coupon.discountType || coupon.type || 'percentage').toLowerCase();
-  const isFlat = discountTypeRaw === 'flat' || discountTypeRaw === 'amount' || discountTypeRaw === 'flat_rate';
-
-  let discountAmount = isFlat ? discountValue : (subtotal * discountValue) / 100;
-  discountAmount = Math.min(discountAmount, subtotal);
-
-  // Check usage limit
-  const usageLimit = Number(coupon.maxRedemptions ?? coupon.usageLimit ?? coupon.maxUses ?? coupon.limit ?? 0) || null;
-  const used = Number(coupon.redemptionCount ?? coupon.timesUsed ?? coupon.usageCount ?? 0);
-  if (usageLimit !== null && used >= usageLimit) return null;
+  const verdict = evaluateCoupon(coupon, subtotal);
+  if (verdict.error) return null;
+  const { discountAmount, discountType, discountValue, limit: usageLimit } = verdict;
 
   // Increment usage counter inside the same transaction
-  if (usageLimit !== null) {
+  if (transaction && usageLimit !== null) {
     const usageField = coupon.redemptionCount !== undefined
       ? 'redemptionCount'
       : coupon.timesUsed !== undefined
@@ -302,22 +178,13 @@ const resolveServerCoupon = async (transaction, couponCode, subtotal) => {
 
   return {
     code: coupon.code,
-    discountAmount: Number(discountAmount.toFixed(2)),
-    discountType: isFlat ? 'flat' : 'percentage',
+    discountAmount,
+    discountType,
     discountValue,
   };
 };
 
 // ─── Helper: compute server-side totals from items array ────────────────────
-const computeServerTotals = (verifiedItems, couponResult) => {
-  const subtotal = verifiedItems.reduce((sum, item) => sum + item.serverPrice * item.qty, 0);
-  const discountAmount = couponResult ? couponResult.discountAmount : 0;
-  const discountedSubtotal = Math.max(0, subtotal - discountAmount);
-  const tax = discountedSubtotal * GST_RATE;
-  const grandTotal = Number((discountedSubtotal + tax).toFixed(2));
-  return { subtotal, discountAmount, discountedSubtotal, tax, grandTotal };
-};
-
 router.post('/', verifyToken, requireEmailVerified, validateOrderPayload, async (req, res) => {
   const { items, totalAmount: clientTotal, paymentMethod, shippingAddress, couponCode } = req.orderPayload;
   const isCod = paymentMethod === 'cod';
@@ -335,8 +202,27 @@ router.post('/', verifyToken, requireEmailVerified, validateOrderPayload, async 
   });
 
   try {
-    const { orderId, serverTotal } = await db.runTransaction(async (transaction) => {
-      const orderRef = db.collection('orders').doc();
+    const paymentIds = isCod ? null : verifyPaymentSignature(req.body.razorpayDetails, process.env.RAZORPAY_KEY_SECRET);
+    const requestKey = isCod ? req.body.orderRequestKey : null;
+    const fixedId = storedOrderId(req.user.uid, paymentIds?.orderId, requestKey);
+    const fingerprint = checkoutFingerprint(items, couponCode);
+    const requestFingerprint = isCod && requestKey
+      ? createHash('sha256').update(JSON.stringify([fingerprint, shippingAddress])).digest('hex') : null;
+    let verifiedPayment;
+    const result = await db.runTransaction(async (transaction) => {
+      const orders = db.collection('orders');
+      const orderRef = fixedId ? orders.doc(fixedId) : orders.doc();
+      let existing = fixedId ? await transaction.get(orderRef) : null;
+      if (paymentIds && !existing?.exists) {
+        const legacy = await transaction.get(orders.where('razorpayDetails.orderId', '==', paymentIds.orderId).limit(1));
+        existing = legacy.docs[0];
+      }
+      if (existing?.exists) {
+        const saved = existing.data();
+        validateReplay(saved, req.user.uid, paymentIds?.paymentId, requestFingerprint);
+        return { orderId: existing.id, orderDisplayId: saved.orderDisplayId || existing.id,
+          serverTotal: saved.totalAmount ?? saved.totalPrice, replay: true };
+      }
       const normalizedItems = mapOrderItems(items);
       const productCache = new Map();
 
@@ -368,12 +254,6 @@ router.post('/', verifyToken, requireEmailVerified, validateOrderPayload, async 
         return productCache.get(productId);
       };
 
-      // ── Step 1.5: Aggregate quantities by productId BEFORE transaction loop ───
-      const productAggr = {};
-      normalizedItems.forEach(item => {
-        productAggr[item.productId] = (productAggr[item.productId] || 0) + item.qty;
-      });
-
       // ── Step 2: validate stock + resolve SERVER price for every item ──────
       for (const item of normalizedItems) {
         const ctx = await ensureProductContext(item.productId);
@@ -400,13 +280,13 @@ router.post('/', verifyToken, requireEmailVerified, validateOrderPayload, async 
           qty: item.qty
         });
 
-        if (item.selectedVariant && !variantMatch && variants.length) {
+        if (!variantMatch && variants.length) {
           throw new OrderError(`Selected variant not found for ${item.name}.`, 404);
         }
 
         if (variantMatch) {
           const available = Number(variantMatch.variant.stock || 0);
-          if (available < item.qty) {
+          if (!Number.isSafeInteger(available) || available < item.qty) {
             throw new OrderError(`Insufficient stock for ${item.name}.`, 409, {
               requested: item.qty,
               available
@@ -425,8 +305,8 @@ router.post('/', verifyToken, requireEmailVerified, validateOrderPayload, async 
           });
         } else {
           const available = Number(productData.stock || 0);
-          const totalRequested = productAggr[item.productId];
-          if (available < totalRequested) {
+          const totalRequested = item.qty;
+          if (!Number.isSafeInteger(available) || available < totalRequested) {
             throw new OrderError(`Insufficient stock for ${item.name}.`, 409, {
               requested: totalRequested,
               available
@@ -439,7 +319,7 @@ router.post('/', verifyToken, requireEmailVerified, validateOrderPayload, async 
       }
 
       // ── Step 3: re-validate coupon server-side ────────────────────────────
-      const rawSubtotal = normalizedItems.reduce((sum, i) => sum + i.serverPrice * i.qty, 0);
+      const rawSubtotal = computeSubtotal(normalizedItems);
       const couponResult = await resolveServerCoupon(transaction, couponCode, rawSubtotal);
 
       // ── Step 4: compute the AUTHORITATIVE server total ────────────────────
@@ -502,18 +382,16 @@ router.post('/', verifyToken, requireEmailVerified, validateOrderPayload, async 
         orderData.discountAmount = couponResult.discountAmount;
       }
 
-      if (!isCod) {
-        if (!req.body.razorpayDetails) {
-          throw new OrderError('Razorpay payment details are required for online orders.', 400);
+      if (paymentIds) {
+        verifiedPayment ||= fetchCapturedPayment(razorpay, paymentIds, req.user.uid, fingerprint);
+        const verification = await verifiedPayment;
+        if (verification.amount !== totals.amountPaise) {
+          throw new OrderError('Payment amount does not match order total.', 409);
         }
-        const verification = await verifyRazorpayPayment(
-          req.body.razorpayDetails,
-          totals.grandTotal,
-          req.user.uid
-        );
         orderData.status = 'paid';
         orderData.razorpayDetails = verification;
       }
+      if (requestFingerprint) orderData.requestFingerprint = requestFingerprint;
 
       // ── Step 7: commit stock changes ──────────────────────────────────────
       productCache.forEach((ctx) => {
@@ -525,18 +403,18 @@ router.post('/', verifyToken, requireEmailVerified, validateOrderPayload, async 
       });
 
       transaction.set(orderRef, orderData);
-      return { orderId: orderRef.id, serverTotal: totals.grandTotal };
+      return { orderId: orderRef.id, orderDisplayId, serverTotal: totals.grandTotal };
     });
 
-    return res.status(201).json({
+    return res.status(result.replay ? 200 : 201).json({
       success: true,
-      orderId,
-      orderDisplayId,
-      serverTotal,
+      orderId: result.orderId,
+      orderDisplayId: result.orderDisplayId,
+      serverTotal: result.serverTotal,
       message: 'Order placed successfully'
     });
   } catch (err) {
-    const statusCode = err instanceof OrderError ? err.statusCode : 500;
+    const statusCode = err instanceof OrderError || err instanceof PaymentError ? err.statusCode : 500;
     logOrderEvent('Order creation error', {
       userId: req.user.uid,
       statusCode,
@@ -544,9 +422,9 @@ router.post('/', verifyToken, requireEmailVerified, validateOrderPayload, async 
     });
     const errorResponse = {
       success: false,
-      error: err.message
+      error: statusCode === 500 ? 'Unable to place order.' : err.message
     };
-    if (err.details) {
+    if (statusCode < 500 && err.details) {
       errorResponse.details = err.details;
     }
     return res.status(statusCode).json(errorResponse);
@@ -562,58 +440,65 @@ router.post('/', verifyToken, requireEmailVerified, validateOrderPayload, async 
  * 🔐 Security: amount is calculated server-side from Firestore product prices.
  *    The frontend-sent amount is intentionally IGNORED.
  */
+async function quoteOrder(items, couponCode) {
+  if (!items.length || items.length > 100) throw new OrderError('Invalid order items.');
+  if (items.some(item => !Number.isSafeInteger(Number(item?.qty ?? item?.quantity ?? 0)) || Number(item?.qty ?? item?.quantity ?? 0) < 1)) throw new OrderError('Order quantities must be positive whole numbers.');
+  const normalizedItems = mapOrderItems(items);
+  const products = new Map();
+  const requestedUnits = new Map();
+  for (const item of normalizedItems) {
+    if (!item.productId) throw new OrderError('Every item must include a productId.');
+    if (!products.has(item.productId)) {
+      const product = await db.collection('products').doc(String(item.productId)).get();
+      if (!product.exists) throw new OrderError('A product in the bag is unavailable.', 404);
+      products.set(item.productId, product.data());
+    }
+    const product = products.get(item.productId);
+    const variants = Array.isArray(product.variants) ? product.variants : [];
+    const variant = resolveVariantMatch(variants, item.selectedVariant, item.sku);
+    if (variants.length && !variant) throw new OrderError('A selected variant is unavailable.', 409);
+    const stockKey = JSON.stringify([item.productId, variant?.index ?? null]);
+    const requested = (requestedUnits.get(stockKey) || 0) + item.qty;
+    const available = Number((variant ? variant.variant.stock : product.stock) || 0);
+    if (!Number.isSafeInteger(available) || requested > available) {
+      throw new OrderError('Insufficient stock for a watch in your bag.', 409);
+    }
+    requestedUnits.set(stockKey, requested);
+    item.serverPrice = resolveServerPrice(product, variant);
+    if (item.serverPrice === null) throw new OrderError('A product price is unavailable.');
+  }
+  const coupon = await resolveServerCoupon(null, couponCode, computeSubtotal(normalizedItems));
+  return {
+    ...computeServerTotals(normalizedItems, coupon),
+    couponApplied: Boolean(coupon),
+    lines: normalizedItems.map(item => ({ unitPrice: item.serverPrice, quantity: item.qty })),
+  };
+}
+
+router.post('/quote', verifyToken, requireEmailVerified, async (req, res) => {
+  const { items, couponCode } = req.body || {};
+  if (!Array.isArray(items) || !items.length || items.length > 100) return res.status(400).json({ error: 'Invalid order items.' });
+  try {
+    return res.json(await quoteOrder(items, couponCode));
+  } catch (error) {
+    return res.status(error instanceof OrderError ? error.statusCode : 500)
+      .json({ error: error instanceof OrderError ? error.message : 'Unable to price your order.' });
+  }
+});
+
 router.post('/create-razorpay-order', verifyToken, requireEmailVerified, async (req, res) => {
   try {
-    const { items, couponCode } = req.body;
+    const { items, couponCode, expectedAmountPaise } = req.body;
 
     if (!Array.isArray(items) || !items.length) {
       return res.status(400).json({ error: 'Items array is required for secure pricing' });
     }
 
-    // ── Server-side price calculation ────────────────────────────────────
-    const normalizedItems = mapOrderItems(items);
-    let subtotal = 0;
-
-    for (const item of normalizedItems) {
-      if (!item.productId) {
-        return res.status(400).json({ error: 'Every item must include a productId' });
-      }
-      const productDoc = await db.collection('products').doc(String(item.productId)).get();
-      if (!productDoc.exists) {
-        return res.status(404).json({ error: `Product ${item.productId} not found` });
-      }
-
-      const productData = productDoc.data();
-      const variants = Array.isArray(productData.variants) ? productData.variants : [];
-      const variantMatch = resolveVariantMatch(variants, item.selectedVariant, item.sku);
-      const serverPrice = resolveServerPrice(productData, variantMatch);
-
-      if (serverPrice === null) {
-        return res.status(400).json({ error: `Price missing for product "${item.name}"` });
-      }
-      subtotal += serverPrice * item.qty;
+    const totals = await quoteOrder(items, couponCode);
+    const { subtotal, discountAmount, tax, grandTotal: serverTotal } = totals;
+    if (expectedAmountPaise !== undefined && expectedAmountPaise !== totals.amountPaise) {
+      return res.status(409).json({ error: 'PRICE_UPDATED', serverTotal });
     }
-
-    // Re-validate coupon if provided
-    let discountAmount = 0;
-    if (couponCode) {
-      const normalizedCode = couponCode.trim().toUpperCase();
-      const couponSnap = await db.collection('coupons').where('code', '==', normalizedCode).limit(1).get();
-      if (!couponSnap.empty) {
-        const coupon = couponSnap.docs[0].data();
-        if (coupon.isActive) {
-          const discountValue = Number(coupon.discountValue ?? coupon.discount ?? coupon.value ?? 0);
-          const discountTypeRaw = (coupon.discountType || coupon.type || 'percentage').toLowerCase();
-          const isFlat = discountTypeRaw === 'flat' || discountTypeRaw === 'amount' || discountTypeRaw === 'flat_rate';
-          discountAmount = isFlat ? discountValue : (subtotal * discountValue) / 100;
-          discountAmount = Math.min(discountAmount, subtotal);
-        }
-      }
-    }
-
-    const discountedSubtotal = Math.max(0, subtotal - discountAmount);
-    const tax = discountedSubtotal * GST_RATE;
-    const serverTotal = Number((discountedSubtotal + tax).toFixed(2));
 
     logOrderEvent('Razorpay order — server-priced', {
       userId: req.user.uid,
@@ -626,13 +511,14 @@ router.post('/create-razorpay-order', verifyToken, requireEmailVerified, async (
     let order;
     try {
       order = await razorpay.orders.create({
-        amount: Math.round(serverTotal * 100), // Convert INR to paise
+        amount: totals.amountPaise,
         currency: 'INR',
         receipt: `rcpt_${Date.now().toString(36)}`,
         notes: {
           userId: req.user.uid,
           email: req.user.email,
           serverVerified: true,
+          checkoutFingerprint: checkoutFingerprint(items, couponCode),
         },
       });
     } catch (razorpayError) {
@@ -654,8 +540,9 @@ router.post('/create-razorpay-order', verifyToken, requireEmailVerified, async (
       serverTotal,
     });
   } catch (err) {
-    console.error('Razorpay order creation error:', err);
-    res.status(500).json({ error: 'Failed to create payment order', details: err.message });
+    if (err instanceof OrderError) return res.status(err.statusCode).json({ error: err.message });
+    console.error('Razorpay order creation failed:', err.statusCode || err.name);
+    res.status(500).json({ error: 'Failed to create payment order' });
   }
 });
 
@@ -666,21 +553,20 @@ router.post('/create-razorpay-order', verifyToken, requireEmailVerified, async (
  */
 router.post('/verify-payment', verifyToken, requireEmailVerified, async (req, res) => {
   try {
-    const verification = await verifyRazorpaySignatureOnly(
-      {
-        razorpay_order_id: req.body?.razorpay_order_id || req.body?.razorpayOrderId,
-        razorpay_payment_id: req.body?.razorpay_payment_id || req.body?.razorpayPaymentId,
-        razorpay_signature: req.body?.razorpay_signature || req.body?.razorpaySignature,
-      },
-      req.user.uid
-    );
+    const paymentIds = verifyPaymentSignature({
+      razorpay_order_id: req.body?.razorpay_order_id || req.body?.razorpayOrderId,
+      razorpay_payment_id: req.body?.razorpay_payment_id || req.body?.razorpayPaymentId,
+      razorpay_signature: req.body?.razorpay_signature || req.body?.razorpaySignature,
+    }, process.env.RAZORPAY_KEY_SECRET);
+    const verification = await fetchCapturedPayment(razorpay, paymentIds, req.user.uid);
+
     return res.json({ success: true, payment: verification });
   } catch (error) {
-    const statusCode = error instanceof OrderError ? error.statusCode : 500;
-    console.error('[Razorpay] Payment verification failed:', error.message);
+    const statusCode = error instanceof PaymentError ? error.statusCode : 502;
+    console.error('[Razorpay] Payment verification failed:', statusCode);
     return res.status(statusCode).json({
       success: false,
-      error: error instanceof OrderError ? error.message : 'Payment verification failed',
+      error: error instanceof PaymentError ? error.message : 'Payment verification failed',
     });
   }
 });

@@ -1,3 +1,4 @@
+import { motion as Motion } from 'framer-motion';
 import React from 'react';
 
 const SkeletonHero = () => {
@@ -18,7 +19,7 @@ const SkeletonHero = () => {
             </div>
           </div>
           <div className="col-12 col-lg-6 text-center text-lg-end">
-            <motion.div 
+            <Motion.div
               animate={{ opacity: [0.3, 0.5, 0.3], scale: [0.95, 1, 0.95] }}
               transition={{ duration: 2, repeat: Infinity }}
               style={{ 
@@ -38,4 +39,3 @@ const SkeletonHero = () => {
 };
 
 export default SkeletonHero;
-import { motion } from 'framer-motion';

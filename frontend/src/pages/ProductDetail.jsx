@@ -1,6 +1,9 @@
+import { displayUnitPrice } from '../utils/orderAmounts';
+import { formatRupees } from '../utils/formatRupees';
+import '../components/catalog.css';
 import React, { useState, useEffect, useMemo } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion as Motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import { 
   HiOutlineShieldCheck, 
   HiOutlineTruck, 
@@ -18,7 +21,8 @@ import useCartStore from '../store/cartStore';
 import useWishlistStore from '../store/wishlistStore';
 import useReviewStore from '../store/reviewStore';
 import useAuthStore from '../store/authStore';
-import RecentlyViewed, { addToRecentlyViewed } from '../components/RecentlyViewed';
+import RecentlyViewed from '../components/RecentlyViewed';
+import { addToRecentlyViewed } from '../utils/recentlyViewed';
 import toast from 'react-hot-toast';
 
 export default function ProductDetail() {
@@ -34,6 +38,8 @@ export default function ProductDetail() {
   const { reviews, loading: reviewsLoading, error: reviewsError, fetchReviews, postReview } = useReviewStore();
   const { isLoggedIn, profile } = useAuthStore();
 
+  const reducedMotion = useReducedMotion();
+  const [zoomed, setZoomed] = useState(false);
   const [activeImg, setActiveImg] = useState(0);
   const [qty, setQty] = useState(1);
   const [selectedSize, setSelectedSize] = useState('');
@@ -125,7 +131,7 @@ export default function ProductDetail() {
   // ── Preload Gallery Images ─────────────────────────
   useEffect(() => {
     if (product?.imageGallery?.length > 0) {
-      product.imageGallery.forEach(src => {
+      product.imageGallery.slice(1, 3).forEach(src => {
         const img = new Image();
         img.src = src;
       });
@@ -143,14 +149,20 @@ export default function ProductDetail() {
     v.strap === selectedStrap
   ) || null;
 
-  const currentPrice = activeVariant?.price || product?.price || 0;
+  const currentPrice = displayUnitPrice(product, activeVariant);
   const currentStock = activeVariant ? activeVariant.stock : (product?.variants?.length > 0 ? 0 : (product?.stock || 0));
-  const isAvailable = currentStock > 0 && (product?.variants?.length > 0 ? !!activeVariant : true);
+  const isAvailable = currentPrice > 0 && currentStock > 0 && (product?.variants?.length > 0 ? !!activeVariant : true);
 
   const handleAddToCart = () => {
+    if (qty < 1 || qty > currentStock) {
+      toast.error('Choose a quantity within the available stock');
+      return;
+    }
     addItem({ 
       ...product, 
       price: currentPrice,
+      dealPrice: null,
+      availableStock: currentStock,
       qty,
       variants: {
         size: selectedSize,
@@ -159,9 +171,7 @@ export default function ProductDetail() {
         sku: activeVariant?.sku || `LEGACY-${product.id}`
       }
     });
-    toast.success('Added to collection', {
-      style: { background: '#080808', color: '#fff', border: '1px solid var(--gold)', borderRadius: '0px' }
-    });
+    toast.success('Added to bag');
   };
 
   const redirectToLogin = () => {
@@ -234,6 +244,8 @@ export default function ProductDetail() {
         }
 
         .main-image-wrap {
+          position:relative;
+          border-radius:12px;
           background: #FFFFFF;
           border: 1px solid var(--border);
           aspect-ratio: 1;
@@ -241,11 +253,12 @@ export default function ProductDetail() {
           align-items: center;
           justify-content: center;
           overflow: hidden;
-          padding: 40px;
+          padding: clamp(12px, 4vw, 32px);
         }
 
         .thumb-grid {
           display: flex;
+          flex-wrap:wrap;
           gap: 16px;
           margin-top: 24px;
           justify-content: center;
@@ -494,30 +507,33 @@ export default function ProductDetail() {
       `}</style>
 
       <div className="container">
-        <div className="row g-5">
+        <div className="row gy-4 gx-0 gx-lg-5">
           {/* LEFT: GALLERY */}
           <div className="col-lg-7">
             <div className="gallery-container">
-              <div className="main-image-wrap">
-                <AnimatePresence>
-                  <motion.img 
+              <div className={`main-image-wrap ${zoomed ? 'gallery-zoomed' : ''}`}>
+                {product.imageGallery?.[activeImg] ? <>
+                <AnimatePresence mode="wait">
+                  <Motion.img
                     key={activeImg}
-                    initial={{ opacity: 0, scale: 0.98 }}
+                    initial={false}
                     animate={{ opacity: 1, scale: 1 }}
-                    exit={{ opacity: 0, scale: 1.02 }}
-                    transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
+                    exit={{ opacity: 0 }}
+                    transition={{ duration: reducedMotion ? 0 : 0.18 }}
                     src={product.imageGallery[activeImg]} 
                     alt={product.name}
                     className="img-fluid"
                   />
                 </AnimatePresence>
+                <button type="button" className="ledger-button gallery-zoom" aria-pressed={zoomed} onClick={() => setZoomed(value => !value)}>{zoomed ? 'Zoom out' : 'Zoom in'}</button>
+                </> : <p>Image unavailable</p>}
               </div>
               <div className="thumb-grid">
-                {product.imageGallery.map((img, i) => (
+                {(product.imageGallery || []).map((img, i) => (
                   <button 
                     key={i} 
                     className={`thumb-btn ${activeImg === i ? 'active' : ''}`}
-                    onClick={() => setActiveImg(i)}
+                    aria-label={`View image ${i + 1}`} aria-pressed={activeImg === i} onClick={() => { setActiveImg(i); setZoomed(false); }}
                   >
                     <img src={img} alt="" className="img-fluid" />
                   </button>
@@ -533,20 +549,20 @@ export default function ProductDetail() {
               <h1 className="product-title">{product.name}</h1>
               
               <div className="d-flex align-items-center gap-3 mb-4">
-                <div className="d-flex text-gold">
+                {reviewCount > 0 && <div className="d-flex text-gold" aria-hidden="true">
                   {[1,2,3,4,5].map(star => (
                     <HiStar key={star} className={star <= (roundedAverage || 0) ? '' : 'opacity-20'} />
                   ))}
-                </div>
-                <span className="small fw-bold">{reviewCount ? `${(averageRating || 0).toFixed(1)} / 5.0` : 'New arrival'}</span>
+                </div>}
+                <span className="small fw-bold">{reviewCount ? `${(averageRating || 0).toFixed(1)} / 5.0` : reviewsError ? 'Reviews unavailable' : reviewsLoading ? 'Loading reviews' : 'No reviews yet'}</span>
                 <span className="small text-t3 border-bottom border-border ms-2">
-                  {reviewCount > 0 ? `${reviewCount} Verified Review${reviewCount > 1 ? 's' : ''}` : 'Be the first to review'}
+                  {reviewCount > 0 ? `${reviewCount} Verified Review${reviewCount > 1 ? 's' : ''}` : reviewsError || reviewsLoading ? '' : 'Be the first to review'}
                 </span>
               </div>
 
               <div className="product-price">
-                ₹{currentPrice.toLocaleString()}
-                {product.isOnDeal && <span className="price-original">₹{(currentPrice + 9500).toLocaleString()}</span>}
+                {currentPrice > 0 ? formatRupees(currentPrice) : 'Price unavailable'}
+                {currentPrice > 0 && !product.variants?.length && currentPrice < Number(product.price) && <del className="price-original">{formatRupees(product.price)}</del>}
               </div>
 
               {/* SELECTION */}
@@ -555,9 +571,9 @@ export default function ProductDetail() {
                 <div className="variant-options">
                   {sizes.map(s => (
                     <button 
-                      key={s} 
+                      key={s} aria-pressed={selectedSize === s}
                       className={`option-pill ${selectedSize === s ? 'active' : ''}`}
-                      onClick={() => setSelectedSize(s)}
+                      onClick={() => { setSelectedSize(s); setQty(1); }}
                     >
                       {s}
                     </button>
@@ -567,14 +583,14 @@ export default function ProductDetail() {
                 <label className="spec-label">Case finish</label>
                 <div className="color-swatch-wrap">
                   {availableColors.map(c => (
-                    <div 
-                      key={c.name} 
+                    <button type="button"
+                      key={c.name} aria-label={c.name} aria-pressed={selectedColor === c.name}
                       className={`color-swatch ${selectedColor === c.name ? 'active' : ''}`}
-                      onClick={() => setSelectedColor(c.name)}
+                      onClick={() => { setSelectedColor(c.name); setQty(1); }}
                       title={c.name}
                     >
                       <span className="color-inner" style={{ backgroundColor: c.color }}></span>
-                    </div>
+                    </button>
                   ))}
                 </div>
 
@@ -582,9 +598,9 @@ export default function ProductDetail() {
                 <div className="variant-options">
                   {straps.map(m => (
                     <button 
-                      key={m} 
+                      key={m} aria-pressed={selectedStrap === m}
                       className={`option-pill ${selectedStrap === m ? 'active' : ''}`}
-                      onClick={() => setSelectedStrap(m)}
+                      onClick={() => { setSelectedStrap(m); setQty(1); }}
                     >
                       {m}
                     </button>
@@ -595,29 +611,30 @@ export default function ProductDetail() {
               {/* ACTIONS */}
               <label className="spec-label">Quantity</label>
               <div className="qty-stepper">
-                <button className="qty-btn" onClick={() => setQty(Math.max(1, qty - 1))}><HiMinus /></button>
+                <button className="qty-btn" aria-label="Decrease quantity" disabled={qty <= 1} onClick={() => setQty(Math.max(1, qty - 1))}><HiMinus /></button>
                 <span className="qty-val">{qty}</span>
-                <button className="qty-btn" onClick={() => setQty(qty + 1)}><HiPlus /></button>
+                <button className="qty-btn" aria-label="Increase quantity" disabled={qty >= currentStock} onClick={() => setQty(qty + 1)}><HiPlus /></button>
               </div>
 
+              <p role="status" className="text-t3 small">{isAvailable ? `${currentStock} in stock` : 'This selection is unavailable'}</p>
               <div className="action-group">
                 <button
                   className={`btn-gold flex-grow-1 py-4 ${!isAvailable ? 'opacity-50' : ''}`}
                   onClick={isAvailable ? handleAddToCart : null}
                   disabled={!isAvailable}
                 >
-                  {isAvailable ? 'Add to bag' : 'Out of stock'}
+                  {isAvailable ? 'Add to bag' : 'Unavailable'}
                 </button>
-                <button className="btn-wishlist" onClick={() => toggleWishlist(product.id)}>
+                <button className="btn-wishlist" aria-label={`Save ${product.name} to wishlist`} aria-pressed={isInWishlist(product.id)} onClick={() => toggleWishlist(product.id)}>
                    <AnimatePresence mode="wait">
                       {isInWishlist(product.id) ? (
-                         <motion.div key="heart-filled" initial={{ scale: 0.5 }} animate={{ scale: [0.5, 1.2, 1] }} transition={{ duration: 0.3 }}>
+                         <Motion.div key="heart-filled" initial={false}>
                             <HiHeart size={24} className="text-danger" />
-                         </motion.div>
+                         </Motion.div>
                       ) : (
-                         <motion.div key="heart-outline" initial={{ scale: 0.8 }} animate={{ scale: 1 }}>
+                         <Motion.div key="heart-outline" initial={false}>
                             <HiOutlineHeart size={24} />
-                         </motion.div>
+                         </Motion.div>
                       )}
                    </AnimatePresence>
                 </button>
@@ -747,9 +764,9 @@ export default function ProductDetail() {
 
            <div className="row g-4">
               {reviewsLoading ? (
-                <div className="col-12 py-5 text-center opacity-50">Archiving Community Feedback...</div>
+                <div className="col-12 py-5 text-center opacity-50">Loading reviews…</div>
               ) : reviewsError ? (
-                <div className="col-12 py-4 text-center text-danger small">{reviewsError}</div>
+                <div className="col-12 py-4"><p role="alert" className="text-danger">Reviews could not load.</p><button type="button" className="ledger-button" onClick={() => fetchReviews(product.id)}>Try again</button></div>
               ) : productReviews.length === 0 ? (
                 <div className="col-12 py-5 text-center bg-bg-1 border border-dashed border-border">
                   <span className="x-small text-t3 uppercase fw-bold tracking-widest">No reviews yet.</span>
@@ -802,7 +819,7 @@ export default function ProductDetail() {
                       </div>
                       <span className="x-small text-t3 uppercase tracking-widest mb-1 d-block">{p.category}</span>
                       <h4 className="h6 fw-bold text-t1 mb-1">{p.name}</h4>
-                      <span className="text-gold fw-bold small">₹{p.price.toLocaleString()}</span>
+                      <span className="text-gold fw-bold small">{formatRupees(p.price)}</span>
                     </Link>
                   </div>
                 ))}
@@ -823,7 +840,7 @@ function DetailedSkeleton() {
         .skeleton { background: linear-gradient(90deg, #f0f0f0 25%, #f8f8f8 50%, #f0f0f0 75%); background-size: 200% 100%; animation: shimmer 1.5s infinite; }
         @keyframes shimmer { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
       `}</style>
-      <div className="row g-5">
+      <div className="row gy-4 gx-0 gx-lg-5">
         <div className="col-lg-7">
           <div className="skeleton" style={{ width: '100%', aspectRatio: '1', borderRadius: '4px' }}></div>
           <div className="d-flex gap-3 mt-4 justify-content-center">

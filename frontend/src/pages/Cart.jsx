@@ -1,6 +1,9 @@
+import { displayUnitPrice } from '../utils/orderAmounts';
+import { formatRupees } from '../utils/formatRupees';
+import '../components/catalog.css';
 import React from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion as Motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import { 
   HiOutlineTrash, 
   HiOutlineShoppingBag, 
@@ -33,11 +36,12 @@ const CheckoutStepper = ({ currentStep }) => {
 };
 
 export default function Cart() {
+  const reducedMotion = useReducedMotion();
   const navigate = useNavigate();
   const { items, savedItems, removeItem, updateQty, moveToSaved, moveToCart, removeSaved } = useCartStore();
 
   const totalItems = items.reduce((sum, i) => sum + i.qty, 0);
-  const totalPrice = items.reduce((sum, i) => sum + (i.dealPrice || i.price) * i.qty, 0);
+  const totalPrice = items.reduce((sum, i) => sum + displayUnitPrice(i, i.variants) * i.qty, 0);
 
   if (items.length === 0 && savedItems.length === 0) {
     return (
@@ -61,7 +65,7 @@ export default function Cart() {
           padding-bottom: 100px;
         }
 
-        .cart-item {
+        .cart-item { min-width: 0; overflow-wrap: anywhere;
           border-bottom: 1px solid var(--border);
           padding: 32px 0;
         }
@@ -83,9 +87,7 @@ export default function Cart() {
           max-width: 100%;
           max-height: 100%;
           object-fit: contain;
-          transition: transform 0.5s ease;
         }
-        .item-image-box:hover .item-image { transform: scale(1.05); }
 
         .qty-stepper-cart {
           display: flex;
@@ -93,7 +95,7 @@ export default function Cart() {
           border: 1px solid var(--border);
           background: transparent;
         }
-        .qty-btn-cart {
+        .qty-btn-cart { min-height: 44px; min-width: 44px;
           width: 40px;
           height: 40px;
           display: flex;
@@ -102,7 +104,7 @@ export default function Cart() {
           border: none;
           background: transparent;
           color: var(--t1);
-          transition: var(--transition);
+          transition: color 120ms, background-color 120ms, border-color 120ms;
         }
         .qty-btn-cart:hover { background: var(--bg-1); }
         .qty-val-cart {
@@ -156,7 +158,7 @@ export default function Cart() {
           background: transparent;
           border: none;
           padding: 0;
-          transition: var(--transition);
+          transition: color 120ms, background-color 120ms, border-color 120ms;
         }
         .action-link-btn:hover { color: var(--gold); }
         .action-link-btn.danger:hover { color: #dc3545; }
@@ -181,18 +183,18 @@ export default function Cart() {
             <div className="cart-list">
               <AnimatePresence mode="popLayout">
                 {items.map((item) => (
-                  <motion.div
+                  <Motion.div
                     key={item.id + JSON.stringify(item.variants || {})}
                     layout
                     initial={{ opacity: 0, y: 10 }}
                     animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, scale: 0.98 }}
+                    exit={reducedMotion ? undefined : { opacity: 0 }}
                     className="cart-item"
                   >
-                    <div className="row align-items-center g-4">
+                    <div className="row align-items-center g-3 cart-line">
                       <div className="col-auto">
                         <Link to={`/product/${item.id}`} className="item-image-box">
-                          <img src={item.imageGallery[0]} alt={item.name} className="item-image" />
+                          {(item.imageGallery?.[0] || item.image) ? <img src={item.imageGallery?.[0] || item.image} alt={item.name} className="item-image" /> : <span className="small text-t3">Image unavailable</span>}
                         </Link>
                       </div>
                       <div className="col">
@@ -201,34 +203,35 @@ export default function Cart() {
                             <span className="section-label-gold mb-1" style={{ fontSize: '0.6rem' }}>{item.category}</span>
                             <h3 className="h5 font-display m-0 mb-1">{item.name}</h3>
                             {item.variants && (
-                              <p className="x-small text-t3 fw-bold uppercase tracking-widest m-0">
-                                {item.variants.size} • {item.variants.color} • {item.variants.strap}
+                              <p className="x-small text-t3 fw-bold m-0">
+                                {[item.variants.size || item.variants.dialSize, item.variants.color || item.variants.colorName, item.variants.strap].filter(Boolean).join(' · ')}
                               </p>
                             )}
                           </div>
                           <div className="text-end">
-                            <span className="small fw-bold">₹{item.price.toLocaleString()}</span>
+                            <span className="small fw-bold">{formatRupees(displayUnitPrice(item, item.variants))}</span>
                           </div>
                         </div>
 
-                        <div className="d-flex justify-content-between align-items-center mt-4">
+                        {item.availableStock != null && item.qty >= Number(item.availableStock) && <p className="small text-t3 mb-0">Quantity limit reached. Stock is checked again at checkout.</p>}
+                        <div className="d-flex justify-content-between align-items-center flex-wrap gap-3 mt-4">
                           <div className="qty-stepper-cart">
-                            <button className="qty-btn-cart" onClick={() => updateQty(item.id, item.variants, item.qty - 1)}>
+                            <button className="qty-btn-cart" aria-label={item.qty === 1 ? `Remove ${item.name}` : `Decrease ${item.name} quantity`} onClick={() => updateQty(item.id, item.variants, item.qty - 1)}>
                                {item.qty === 1 ? <HiOutlineTrash size={14} /> : <HiMinus size={14} />}
                             </button>
                             <span className="qty-val-cart">{item.qty}</span>
-                            <button className="qty-btn-cart" onClick={() => updateQty(item.id, item.variants, item.qty + 1)}>
+                            <button className="qty-btn-cart" disabled={item.qty >= 99 || (item.availableStock != null && item.qty >= Number(item.availableStock))} aria-label={`Increase ${item.name} quantity`} onClick={() => updateQty(item.id, item.variants, item.qty + 1)}>
                                <HiPlus size={14} />
                             </button>
                           </div>
-                          <div className="d-flex gap-4">
+                          <div className="d-flex gap-3 flex-wrap">
                             <button className="action-link-btn" onClick={() => moveToSaved(item.id, item.variants)}>Save for later</button>
                             <button className="action-link-btn danger" onClick={() => removeItem(item.id, item.variants)}>Remove</button>
                           </div>
                         </div>
                       </div>
                     </div>
-                  </motion.div>
+                  </Motion.div>
                 ))}
               </AnimatePresence>
             </div>
@@ -241,12 +244,12 @@ export default function Cart() {
                    {savedItems.map(item => (
                       <div key={item.id + JSON.stringify(item.variants || {})} className="col-md-6">
                         <div className="bg-white border border-border p-3 d-flex gap-3 align-items-center">
-                           <img src={item.imageGallery[0]} style={{ width: 60, height: 60, objectFit: 'contain' }} alt="" />
+                           <img src={item.imageGallery?.[0] || item.image} style={{ width: 60, height: 60, objectFit: 'contain' }} alt="" />
                            <div className="flex-grow-1">
                               <h4 className="small fw-bold m-0 mb-1">{item.name}</h4>
                               <div className="d-flex gap-3">
-                                 <button className="action-link-btn text-gold" onClick={() => moveToCart(item.id, item.variants)}>RESTORE</button>
-                                 <button className="action-link-btn danger" onClick={() => removeSaved(item.id, item.variants)}>DELETE</button>
+                                 <button className="action-link-btn text-gold" onClick={() => moveToCart(item.id, item.variants)}>Move to bag</button>
+                                 <button className="action-link-btn danger" onClick={() => removeSaved(item.id, item.variants)}>Remove</button>
                               </div>
                            </div>
                         </div>
@@ -264,7 +267,7 @@ export default function Cart() {
               
               <div className="summary-row">
                 <span>Subtotal</span>
-                <span className="fw-bold">₹{totalPrice.toLocaleString()}</span>
+                <span className="fw-bold">{formatRupees(totalPrice)}</span>
               </div>
               <div className="summary-row">
                 <span>Shipping</span>
@@ -272,12 +275,12 @@ export default function Cart() {
               </div>
               <div className="summary-row">
                 <span>Tax Allocation</span>
-                <span className="text-t3">₹{(totalPrice * 0.18).toLocaleString('en-IN', { maximumFractionDigits: 0 })} (Estimated)</span>
+                <span className="text-t3">{formatRupees(totalPrice * 0.18)} (Estimated)</span>
               </div>
 
               <div className="summary-total-row d-flex justify-content-between align-items-end mb-5">
                 <span className="section-label m-0">Estimated total</span>
-                <span className="h3 fw-bold m-0">₹{(totalPrice * 1.18).toLocaleString('en-IN', { maximumFractionDigits: 0 })}</span>
+                <span className="h3 fw-bold m-0">{formatRupees(totalPrice * 1.18)}</span>
               </div>
 
               <button className="btn-gold w-100 py-3 mb-4" onClick={() => navigate('/checkout?direct=1')}>

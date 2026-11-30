@@ -3,20 +3,27 @@ import { auth } from '../lib/firebase';
 
 const backendUrl = import.meta.env.VITE_BACKEND_URL;
 
-const useReviewStore = create((set, get) => ({
+let pendingReviewRequest;
+
+const useReviewStore = create((set) => ({
   reviews: [],
   loading: false,
   error: null,
 
   fetchReviews: async (productId) => {
+    pendingReviewRequest?.abort();
+    const request = new AbortController();
+    pendingReviewRequest = request;
     set({ loading: true, error: null });
     try {
-      const res = await fetch(`${backendUrl}/api/reviews/${productId}`);
+      const res = await fetch(`${backendUrl}/api/reviews/${productId}`, { signal: request.signal });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Failed to fetch reviews');
-      set({ reviews: data.reviews, loading: false });
+      if (!res.ok) throw new Error(data.message || data.error || 'Failed to fetch reviews');
+      if (!request.signal.aborted) set({ reviews: data.reviews, loading: false });
     } catch (err) {
-      set({ error: err.message, loading: false });
+      if (!request.signal.aborted) set({ error: err.message, loading: false, reviews: [] });
+    } finally {
+      if (pendingReviewRequest === request) pendingReviewRequest = undefined;
     }
   },
 
